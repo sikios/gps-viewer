@@ -102,6 +102,11 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     <label for="apikey">Google Maps API キー</label>
     <input id="apikey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
     <p>Google Cloud でキーに「ウェブサイト」制限をかけておいてください。設定用リンクを貼り付けると、リンク内の設定をまとめて読み取ります。</p>
+    <label for="colorBy">線の色分け</label>
+    <select id="colorBy">
+      <option value="day">日付ごと</option>
+      <option value="sport">種目ごと</option>
+    </select>
     <label for="ghrepo">データ用 GitHub リポジトリ</label>
     <input id="ghrepo" type="text" autocomplete="off" spellcheck="false" placeholder="ユーザー名/gps-data">
     <label for="ghtoken">GitHub トークン（読み取り専用）</label>
@@ -221,6 +226,22 @@ function readVal(dv, p, f, le) {
 const SPORT={0:'その他',1:'ランニング',2:'サイクリング',4:'フィットネス',5:'スイミング',10:'トレーニング',11:'ウォーキング',15:'ローイング',17:'ハイキング'};
 const SUB_INDOOR=new Set([1,6,26,58]);
 const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d6336c','#5c6b00'];
+// fixed colors for common sports, so a sport keeps its color whatever else is loaded
+const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4'};
+const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
+// returns a => color, by day (oldest day first) or by sport (setting "colorBy")
+function colorScheme(list){
+  if(ls.get('colorBy')==='sport'){
+    const spare=COLORS.filter(c=>!Object.values(SPORT_COLOR).includes(c));
+    const others=[...new Set(list.map(sportKey))].filter(k=>!SPORT_COLOR[k]).sort();
+    const m=new Map(others.map((k,i)=>[k,spare[i%spare.length]]));
+    return a=>SPORT_COLOR[sportKey(a)]||m.get(sportKey(a));
+  }
+  const key=a=>a.start?dayKey(a.start):'?';
+  const days=[...new Set(list.map(key))].sort();
+  const m=new Map(days.map((k,i)=>[k,COLORS[i%COLORS.length]]));
+  return a=>m.get(key(a));
+}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -434,11 +455,10 @@ document.addEventListener('visibilitychange',()=>{if(document.visibilityState===
 function render(fit){
   acts.forEach(a=>{if(a.handle){a.handle.remove();a.handle=null;}});
   acts.sort((x,y)=>(y.start||0)-(x.start||0));
-  const days=[...new Set(acts.map(a=>a.start?dayKey(a.start):'?'))].sort();
-  const dayColor=new Map(days.map((k,i)=>[k,COLORS[i%COLORS.length]]));
+  const colorOf=colorScheme(acts);
   let n=0,dist=0,dur=0,b=null;
   const rows=acts.map((a,i)=>{
-    const has=a.points.length>1,c=dayColor.get(a.start?dayKey(a.start):'?');
+    const has=a.points.length>1,c=colorOf(a);
     if(has&&a.visible&&eng){
       const html=`<b>${esc(a.label)}</b><br>${a.start?fmtDate(a.start):''}<br>${((a.distance||0)/1000).toFixed(2)} km ・ ${fmtDur(a.elapsed)}`;
       a.handle=eng.addTrack(a.points,c,html);
@@ -477,6 +497,7 @@ const dlg=$('settings');
 $('settingsBtn').onclick=()=>{
   $('engine').value=ls.get('engine')||'gsi';$('apikey').value=ls.get('gmkey')||'';
   $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';
+  $('colorBy').value=ls.get('colorBy')||'day';
   const pts=acts.reduce((s,a)=>s+a.points.length,0);
   $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
   dlg.showModal();
@@ -529,6 +550,7 @@ dlg.addEventListener('close',()=>{
   const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
   const ghChanged=$('ghrepo').value.trim()!==(ls.get('ghrepo')||'')||$('ghtoken').value.trim()!==(ls.get('ghtoken')||'');
   ls.set('engine',kind);ls.set('gmkey',key);ls.set('ghrepo',$('ghrepo').value.trim());ls.set('ghtoken',$('ghtoken').value.trim());
+  if($('colorBy').value!==(ls.get('colorBy')||'day')){ls.set('colorBy',$('colorBy').value);if(!changed)render(false);}
   if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();return;}}
   if(ghChanged){showErr('');syncGitHub();$('syncBtn').hidden=!ghConf();}
 });
