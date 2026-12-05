@@ -16,8 +16,12 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
   exit 1
 }
 
-# 先に GitHub 側の最新を取り込んでおく（他の PC から送った場合に備えて）
-git -C $Dest pull --quiet --ff-only 2>&1 | Out-Null
+# Git の警告（標準エラー出力）で止まらないよう、ここからはエラーで中断しない
+$ErrorActionPreference = 'Continue'
+
+# 先に GitHub 側の最新を取り込んでおく（他の PC から送った場合に備えて）。空のリポジトリでは何もしない
+git -C $Dest rev-parse --verify -q HEAD | Out-Null
+if ($LASTEXITCODE -eq 0) { git -C $Dest pull --quiet --ff-only }
 
 $shell = New-Object -ComObject Shell.Application
 $pc = $shell.NameSpace(17)   # 「PC」
@@ -74,6 +78,6 @@ if ($copied -gt 0) {
   }
   git -C $Dest add -A
   git -C $Dest commit --quiet -m ("{0} 件の記録を追加" -f $copied)
-  git -C $Dest push --quiet
+  git -C $Dest push --quiet -u origin HEAD
   if ($LASTEXITCODE -eq 0) { Write-Host "GitHub に送信しました。" } else { Write-Host "GitHub への送信に失敗しました。ネット接続とログイン状態を確認してください。" }
 }
