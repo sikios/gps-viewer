@@ -51,14 +51,15 @@ docs/HANDOFF.md         このメモ
 ## 現在の状況
 
 - 済み: ビューア公開、Google マップ表示、端末内保存、設定用リンク / QR、GitHub 同期の実装、データ用リポジトリ作成、読み取り専用トークン作成、`gps-data` の clone。
-- 動作確認済み: ビューアの各機能（ヘッドレスブラウザ、GitHub API はモック）、PC と iPhone での Google マップ表示。
-- 未確認:
-  - **PC 用スクリプトの実行（Windows 上で一度も動かしていない）**。次の作業はここ：時計を接続して `copy-garmin-fit.bat` を実行し、ビューアで「同期」。
-  - 本物の GitHub API との同期（CORS・raw 取得）。
+- 動作確認済み:
+  - ビューアの各機能（ヘッドレスブラウザ、GitHub API はモック）、PC と iPhone での Google マップ表示。
+  - 2026-12-06: Windows 11 上で PC 用スクリプトを初回実行（修正なしで成功）。時計から FIT 22 件をコピーし、`gps-data` に commit・push。ビューアの「同期」で本物の GitHub API から取り込めた。
+- 日々の運用: 時計を接続して `copy-garmin-fit.bat` を実行し、ビューアで「同期」（起動時・復帰時にも自動で同期）。
+- 次の作業: Google Cloud 側のキー制限と割り当ての確認（下記）。
 
 ## 残作業・改善候補
 
-- [ ] スクリプトの実行確認とエラー対応
+- [x] スクリプトの実行確認とエラー対応（2026-12-06、エラーなし）
 - [ ] Google Cloud でキーの制限（ウェブサイト: `https://sikios.github.io/gps-viewer/*`、API: Maps JavaScript API のみ）が正しいか確認
 - [ ] Maps JavaScript API の 1 日あたり読み込み回数の上限（割り当て）を設定
 - [ ] GitHub トークンの有効期限が来たら再発行し、各端末に設定し直す
