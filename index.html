@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>移動ログビューア</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="移動ログ">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0b63ce">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#14171c);--panel:light-dark(#f4f6f8,#1c2027);--ink:light-dark(#15181d,#e9ecef);--mute:light-dark(#5d6670,#9aa3ad);--line:light-dark(#dfe3e7,#2c323b);--accent:light-dark(#0b63ce,#5aa2ff);--danger:light-dark(#c62828,#ff7b72)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em;margin-right:auto;white-space:nowrap}
+.btn{appearance:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btn:hover{filter:brightness(.96)}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+#map{min-height:0;background:var(--panel)}
+aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
+.sum{padding:12px 16px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.sum b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sum span{font-size:12px;color:var(--mute)}
+#list{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1;padding-bottom:env(safe-area-inset-bottom)}
+#list li{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 8px 10px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+#list li:hover{background:var(--panel)}
+#list li.off{opacity:.5}
+#list li.nogps{cursor:default}
+#list input{width:20px;height:20px;margin:0}
+#list .del{appearance:none;border:0;background:none;color:var(--mute);font-size:20px;width:36px;height:36px;border-radius:6px;cursor:pointer}
+#list .del:hover{background:var(--line);color:var(--danger)}
+#list .empty{display:block;cursor:default;color:var(--mute);padding:24px 16px}
+.sw{width:12px;height:28px;border-radius:3px}
+.t1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t2{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--mute);padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#err{display:block;color:var(--danger);font-size:13px;margin-bottom:4px}
+#err:empty{display:none}
+#drop{position:fixed;inset:0;background:color-mix(in srgb,var(--accent) 18%,transparent);border:3px dashed var(--accent);display:grid;place-items:center;font-size:20px;font-weight:700;color:var(--accent);z-index:2000;pointer-events:none}
+#drop[hidden]{display:none}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px;width:min(480px,calc(100vw - 32px))}
+dialog::backdrop{background:rgb(0 0 0 / .4)}
+dialog h2{margin:0 0 12px;font-size:18px}
+dialog label{display:block;font-weight:600;margin:14px 0 6px}
+dialog input[type=text],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+dialog p{margin:6px 0;font-size:13px;color:var(--mute)}
+dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.gm-info{color:#15181d;font:14px/1.5 system-ui,sans-serif}
+@media(max-width:760px){
+  main{grid-template-columns:1fr;grid-template-rows:55% 45%}
+  aside{border-left:0;border-top:1px solid var(--line)}
+  h1{font-size:16px;width:100%}
+  .btn{padding:6px 10px;font-size:13px;min-height:36px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>移動ログビューア</h1>
+  <label class="btn primary" for="file">ファイルを開く</label>
+  <input id="file" type="file" multiple hidden>
+  <select id="base" class="btn" aria-label="地図の種類"></select>
+  <button id="all" class="btn" type="button">全体表示</button>
+  <button id="settingsBtn" class="btn" type="button">設定</button>
+</header>
+<main>
+  <div id="map"></div>
+  <aside>
+    <div class="sum">
+      <div><b id="sN">0</b><span>件（地図上）</span></div>
+      <div><b id="sD">0.0</b><span>km</span></div>
+      <div><b id="sT">0:00</b><span>時間</span></div>
+    </div>
+    <ul id="list"></ul>
+    <div class="note"><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内にだけ保存され、外部には送信されません（地図画像の取得通信のみ）。</div>
+  </aside>
+</main>
+<div id="drop" hidden>ここにドロップ</div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>設定</h2>
+    <label for="engine">地図</label>
+    <select id="engine">
+      <option value="gsi">国土地理院（API キー不要）</option>
+      <option value="google">Google マップ（API キーが必要）</option>
+    </select>
+    <label for="apikey">Google Maps API キー</label>
+    <input id="apikey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
+    <p>キーはこの端末のブラウザ内にだけ保存されます。Google Cloud でキーに「ウェブサイト」制限をかけておいてください。</p>
+    <label>保存データ</label>
+    <p id="storeInfo">-</p>
+    <div class="row">
+      <button type="button" class="btn" id="clearAll" style="color:var(--danger);margin-right:auto">全データを削除</button>
+      <button value="cancel" class="btn">キャンセル</button>
+      <button value="ok" class="btn primary" id="saveSettings">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// Minimal FIT parser: extracts track points (record) and summary (session/sport).
+function parseFIT(buf) {
+  const dv = new DataView(buf);
+  const FIT_EPOCH = 631065600; // 1989-12-31T00:00:00Z
+  const out = { points: [], sport: null, subSport: null, start: null, elapsed: null, distance: null };
+  let off = 0;
+  while (off + 12 <= dv.byteLength) {
+    const hsize = dv.getUint8(off);
+    const dsize = dv.getUint32(off + 4, true);
+    const sig = String.fromCharCode(dv.getUint8(off + 8), dv.getUint8(off + 9), dv.getUint8(off + 10), dv.getUint8(off + 11));
+    if (sig !== '.FIT') throw new Error('FIT ファイルではありません');
+    let p = off + hsize;
+    const end = Math.min(p + dsize, dv.byteLength);
+    const defs = {};
+    let lastTs = 0;
+    while (p < end) {
+      const h = dv.getUint8(p++);
+      let local, def, compressedTs = null;
+      if (h & 0x80) {
+        local = (h >> 5) & 3;
+        const o = h & 0x1f;
+        let ts = (lastTs & ~0x1f) + o;
+        if (o < (lastTs & 0x1f)) ts += 0x20;
+        compressedTs = ts; lastTs = ts;
+      } else if (h & 0x40) {
+        local = h & 0x0f;
+        const le = dv.getUint8(p + 1) === 0;
+        const g = dv.getUint16(p + 2, le);
+        const n = dv.getUint8(p + 4);
+        p += 5;
+        const fields = [];
+        for (let i = 0; i < n; i++) { fields.push({ num: dv.getUint8(p), size: dv.getUint8(p + 1), type: dv.getUint8(p + 2) & 0x1f }); p += 3; }
+        let devSize = 0;
+        if (h & 0x20) { const nd = dv.getUint8(p++); for (let i = 0; i < nd; i++) { devSize += dv.getUint8(p + 1); p += 3; } }
+        defs[local] = { le, g, fields, devSize };
+        continue;
+      } else {
+        local = h & 0x0f;
+      }
+      def = defs[local];
+      if (!def) throw new Error('定義のないデータ (offset ' + p + ')');
+      const v = {};
+      for (const f of def.fields) {
+        v[f.num] = readVal(dv, p, f, def.le);
+        p += f.size;
+      }
+      p += def.devSize;
+      if (v[253] != null) lastTs = v[253];
+      const ts = v[253] != null ? v[253] : compressedTs;
+      if (def.g === 20) {
+        const lat = v[0], lon = v[1];
+        if (lat != null && lon != null) {
+          out.points.push({
+            t: ts != null ? (ts + FIT_EPOCH) * 1000 : null,
+            lat: lat * (180 / 2147483648), lon: lon * (180 / 2147483648),
+            hr: v[3] ?? null
+          });
+        }
+      } else if (def.g === 18) {
+        if (v[5] != null) out.sport = v[5];
+        if (v[6] != null) out.subSport = v[6];
+        if (v[2] != null) out.start = (v[2] + FIT_EPOCH) * 1000;
+        if (v[7] != null) out.elapsed = v[7] / 1000;
+        if (v[9] != null) out.distance = v[9] / 100;
+      } else if (def.g === 12 && out.sport == null && v[0] != null) {
+        out.sport = v[0];
+      }
+    }
+    off = end + 2; // skip CRC
+  }
+  return out;
+}
+function readVal(dv, p, f, le) {
+  // base types: 0 enum,1 sint8,2 uint8,3 sint16,4 uint16,5 sint32,6 uint32,7 string,8 float32,9 float64,10 uint8z,11 uint16z,12 uint32z,13 byte,14 sint64,15 uint64,16 uint64z
+  const s = f.size;
+  try {
+    switch (f.type) {
+      case 0: case 2: case 10: case 13: if (s !== 1) return null; { const x = dv.getUint8(p); return (x === 0xff || (f.type === 10 && x === 0)) ? null : x; }
+      case 1: if (s !== 1) return null; { const x = dv.getInt8(p); return x === 0x7f ? null : x; }
+      case 3: if (s !== 2) return null; { const x = dv.getInt16(p, le); return x === 0x7fff ? null : x; }
+      case 4: case 11: if (s !== 2) return null; { const x = dv.getUint16(p, le); return (x === 0xffff || (f.type === 11 && x === 0)) ? null : x; }
+      case 5: if (s !== 4) return null; { const x = dv.getInt32(p, le); return x === 0x7fffffff ? null : x; }
+      case 6: case 12: if (s !== 4) return null; { const x = dv.getUint32(p, le); return (x === 0xffffffff || (f.type === 12 && x === 0)) ? null : x; }
+      case 8: if (s !== 4) return null; return dv.getFloat32(p, le);
+      default: return null;
+    }
+  } catch (e) { return null; }
+}
+
+</script>
+<script>
+{
+const SPORT={0:'その他',1:'ランニング',2:'サイクリング',4:'フィットネス',5:'スイミング',10:'トレーニング',11:'ウォーキング',15:'ローイング',17:'ハイキング'};
+const SUB_INDOOR=new Set([1,6,26,58]);
+const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d6336c','#5c6b00'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const fmtDate=t=>{const d=new Date(t);return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;};
+const dayKey=t=>{const d=new Date(t);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;};
+const fmtDur=s=>{s=Math.round(s||0);return `${Math.floor(s/3600)}:${pad(Math.floor(s%3600/60))}`;};
+function hav(a,b){const R=6371000,r=Math.PI/180,dl=(b.lat-a.lat)*r,dn=(b.lon-a.lon)*r;const x=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2;return 2*R*Math.asin(Math.sqrt(x));}
+function pathLen(p){let d=0;for(let i=1;i<p.length;i++)d+=hav(p[i-1],p[i]);return d;}
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+/* ---------- storage (IndexedDB) ---------- */
+const DB={db:null,
+  open(){return new Promise(res=>{try{const r=indexedDB.open('gpslog',1);r.onupgradeneeded=()=>r.result.createObjectStore('acts',{keyPath:'id'});r.onsuccess=()=>{this.db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});},
+  tx(mode){return this.db&&this.db.transaction('acts',mode).objectStore('acts');},
+  all(){return new Promise(res=>{const s=this.tx('readonly');if(!s)return res([]);const r=s.getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>res([]);});},
+  put(a){const s=this.tx('readwrite');if(s)s.put(a);},
+  del(id){const s=this.tx('readwrite');if(s)s.delete(id);},
+  clear(){const s=this.tx('readwrite');if(s)s.clear();}
+};
+const strip=a=>({id:a.id,name:a.name,label:a.label,start:a.start,elapsed:a.elapsed,distance:a.distance,points:a.points,visible:a.visible});
+
+/* ---------- map engines ---------- */
+const GSI={
+  pale:['淡色地図','https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
+  std:['標準地図','https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'],
+  photo:['航空写真','https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg']
+};
+function leafletEngine(el){
+  const map=L.map(el).setView([36.2,138.3],5);
+  const attr='<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
+  let base=null;
+  return{
+    bases:Object.entries(GSI).map(([k,v])=>[k,v[0]]),
+    setBase(k){if(base)map.removeLayer(base);base=L.tileLayer(GSI[k][1],{attribution:attr,maxZoom:18}).addTo(map);},
+    addTrack(pts,color,html){
+      const ll=pts.map(p=>[p.lat,p.lon]);
+      const line=L.polyline(ll,{color,weight:4,opacity:.9}).bindPopup(html);
+      const g=L.layerGroup([line,
+        L.circleMarker(ll[0],{radius:5,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).bindTooltip('スタート'),
+        L.circleMarker(ll[ll.length-1],{radius:5,color,weight:2,fillColor:'#fff',fillOpacity:1}).bindTooltip('ゴール')]).addTo(map);
+      return{remove(){map.removeLayer(g);},open(){line.openPopup();}};
+    },
+    fit(b){if(b)map.fitBounds([[b.s,b.w],[b.n,b.e]],{padding:[30,30]});}
+  };
+}
+function loadGoogle(key){
+  return new Promise((res,rej)=>{
+    if(window.google&&google.maps)return res();
+    window.__gmReady=()=>res();
+    window.gm_authFailure=()=>{showErr('Google マップの認証に失敗しました。API キーと「ウェブサイト」制限の URL を確認してください。');};
+    const s=document.createElement('script');
+    s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&v=weekly&language=ja&region=JP&callback=__gmReady';
+    s.async=true;s.onerror=()=>rej(new Error('Google マップを読み込めませんでした'));
+    document.head.appendChild(s);
+  });
+}
+function googleEngine(el){
+  const map=new google.maps.Map(el,{center:{lat:36.2,lng:138.3},zoom:5,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,clickableIcons:false,gestureHandling:'greedy'});
+  const info=new google.maps.InfoWindow();
+  const dot=(fill,stroke)=>({icon:{path:google.maps.SymbolPath.CIRCLE,scale:5,fillColor:fill,fillOpacity:1,strokeColor:stroke,strokeWeight:2}});
+  return{
+    bases:[['roadmap','地図'],['hybrid','航空写真'],['terrain','地形']],
+    setBase(k){map.setMapTypeId(k);},
+    addTrack(pts,color,html){
+      const path=pts.map(p=>({lat:p.lat,lng:p.lon}));
+      const line=new google.maps.Polyline({path,map,strokeColor:color,strokeWeight:4,strokeOpacity:.9,
+        icons:[Object.assign(dot(color,'#ffffff'),{offset:'0%'}),Object.assign(dot('#ffffff',color),{offset:'100%'})]});
+      const open=(pos)=>{info.setContent('<div class="gm-info">'+html+'</div>');info.setPosition(pos||path[Math.floor(path.length/2)]);info.open({map});};
+      line.addListener('click',e=>open(e.latLng));
+      return{remove(){line.setMap(null);info.close();},open(){open();}};
+    },
+    fit(b){if(b)map.fitBounds({south:b.s,west:b.w,north:b.n,east:b.e},30);}
+  };
+}
+
+/* ---------- app ---------- */
+let eng,acts=[];
+function showErr(m){$('err').textContent=m||'';}
+
+async function initEngine(){
+  const kind=ls.get('engine')||'gsi',key=ls.get('gmkey')||'';
+  const el=$('map');el.replaceWith(Object.assign(document.createElement('div'),{id:'map'}));
+  if(kind==='google'&&key){
+    try{await loadGoogle(key);eng=googleEngine($('map'));}
+    catch(e){showErr(e.message+'。国土地理院の地図で表示します。');eng=leafletEngine($('map'));}
+  }else{
+    if(kind==='google')showErr('Google マップを使うには、設定で API キーを入力してください。');
+    eng=leafletEngine($('map'));
+  }
+  const sel=$('base');sel.innerHTML=eng.bases.map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
+  const saved=ls.get('base:'+kind);if(saved&&eng.bases.some(b=>b[0]===saved))sel.value=saved;
+  eng.setBase(sel.value);
+  sel.onchange=()=>{eng.setBase(sel.value);ls.set('base:'+kind,sel.value);};
+  acts.forEach(a=>a.handle=null);
+  render(true);
+}
+
+function parseGPX(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.querySelector('parsererror'))throw new Error('GPX を解析できません');
+  const pts=[...doc.querySelectorAll('trkpt,rtept')].map(e=>{const tm=e.querySelector('time');return{lat:+e.getAttribute('lat'),lon:+e.getAttribute('lon'),t:tm?Date.parse(tm.textContent):null};}).filter(p=>isFinite(p.lat)&&isFinite(p.lon));
+  const name=doc.querySelector('trk>name,metadata>name'),type=doc.querySelector('trk>type');
+  const ts=pts.map(p=>p.t).filter(Boolean);
+  return{points:pts,label:(type&&type.textContent)||(name&&name.textContent)||'GPX',start:ts[0]??null,elapsed:ts.length>1?(ts[ts.length-1]-ts[0])/1000:null,distance:null};
+}
+// keep stored tracks small: drop points closer than ~3 m to the previous kept one
+function thin(p){if(p.length<3)return p;const o=[p[0]];for(let i=1;i<p.length-1;i++){if(hav(o[o.length-1],p[i])>=3)o.push(p[i]);}o.push(p[p.length-1]);return o.map(q=>({lat:+q.lat.toFixed(6),lon:+q.lon.toFixed(6),t:q.t}));}
+
+async function addFiles(files){
+  const err=[];let added=0;
+  for(const f of files){
+    try{
+      let a;
+      if(/\.fit$/i.test(f.name)){
+        const r=parseFIT(await f.arrayBuffer());
+        a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
+      }else if(/\.gpx$/i.test(f.name)){
+        a=parseGPX(await f.text());
+      }else{err.push(f.name+': 未対応の形式');continue;}
+      a.name=f.name;a.id=f.name+'|'+(a.start||0);
+      if(acts.some(x=>x.id===a.id))continue;
+      if(!a.distance&&a.points.length>1)a.distance=pathLen(a.points);
+      a.points=thin(a.points);a.visible=a.points.length>1;
+      acts.push(a);DB.put(strip(a));added++;
+    }catch(e){err.push(f.name+': '+e.message);}
+  }
+  showErr(err.join(' / '));
+  render(added>0);
+}
+
+function render(fit){
+  acts.forEach(a=>{if(a.handle){a.handle.remove();a.handle=null;}});
+  acts.sort((x,y)=>(y.start||0)-(x.start||0));
+  const days=[...new Set(acts.map(a=>a.start?dayKey(a.start):'?'))].sort();
+  const dayColor=new Map(days.map((k,i)=>[k,COLORS[i%COLORS.length]]));
+  let n=0,dist=0,dur=0,b=null;
+  const rows=acts.map((a,i)=>{
+    const has=a.points.length>1,c=dayColor.get(a.start?dayKey(a.start):'?');
+    if(has&&a.visible&&eng){
+      const html=`<b>${esc(a.label)}</b><br>${a.start?fmtDate(a.start):''}<br>${((a.distance||0)/1000).toFixed(2)} km ・ ${fmtDur(a.elapsed)}`;
+      a.handle=eng.addTrack(a.points,c,html);
+      for(const p of a.points){if(!b)b={s:p.lat,n:p.lat,w:p.lon,e:p.lon};else{b.s=Math.min(b.s,p.lat);b.n=Math.max(b.n,p.lat);b.w=Math.min(b.w,p.lon);b.e=Math.max(b.e,p.lon);}}
+      n++;dist+=a.distance||0;dur+=a.elapsed||0;
+    }
+    const meta=has?`${((a.distance||0)/1000).toFixed(2)} km ・ ${fmtDur(a.elapsed)}`:'位置情報なし';
+    return `<li data-i="${i}" class="${has?(a.visible?'':'off'):'off nogps'}">
+      <input type="checkbox" ${has&&a.visible?'checked':''} ${has?'':'disabled'} aria-label="地図に表示">
+      <span class="sw" style="background:${c}"></span>
+      <div><div class="t1">${a.start?fmtDate(a.start):'日時不明'}　${esc(a.label)}</div><div class="t2">${meta}</div></div>
+      <button class="del" type="button" aria-label="削除" title="削除">×</button></li>`;
+  });
+  $('list').innerHTML=rows.length?rows.join(''):'<li class="empty">「ファイルを開く」から FIT / GPX ファイルを選んでください（複数選択可）。PC ではこの画面へのドラッグ&ドロップでも読み込めます。読み込んだデータはこの端末に保存され、次回も表示されます。</li>';
+  $('sN').textContent=n;$('sD').textContent=(dist/1000).toFixed(1);$('sT').textContent=fmtDur(dur);
+  if(fit&&eng)eng.fit(b);
+}
+
+function boundsOf(pts){const b={s:90,n:-90,w:180,e:-180};for(const p of pts){b.s=Math.min(b.s,p.lat);b.n=Math.max(b.n,p.lat);b.w=Math.min(b.w,p.lon);b.e=Math.max(b.e,p.lon);}return b;}
+
+$('list').addEventListener('click',e=>{
+  const li=e.target.closest('li[data-i]');if(!li)return;const a=acts[+li.dataset.i];
+  if(e.target.closest('.del')){
+    if(!li.classList.contains('confirm')){li.classList.add('confirm');e.target.textContent='削除';e.target.style.width='auto';e.target.style.fontSize='13px';e.target.style.color='var(--danger)';setTimeout(()=>{if(li.isConnected)render(false);},3000);return;}
+    acts.splice(+li.dataset.i,1);DB.del(a.id);render(false);return;
+  }
+  if(a.points.length<2)return;
+  if(e.target.matches('input')){a.visible=e.target.checked;DB.put(strip(a));render(false);return;}
+  if(!a.visible){a.visible=true;DB.put(strip(a));render(false);}
+  eng.fit(boundsOf(a.points));a.handle&&a.handle.open();
+});
+$('file').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
+$('all').onclick=()=>render(true);
+
+const dlg=$('settings');
+$('settingsBtn').onclick=()=>{
+  $('engine').value=ls.get('engine')||'gsi';$('apikey').value=ls.get('gmkey')||'';
+  const pts=acts.reduce((s,a)=>s+a.points.length,0);
+  $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
+  dlg.showModal();
+};
+$('clearAll').onclick=e=>{
+  const b=e.currentTarget;
+  if(b.dataset.armed){acts.forEach(a=>a.handle&&a.handle.remove());acts=[];DB.clear();render(false);delete b.dataset.armed;b.textContent='全データを削除';$('storeInfo').textContent='0 件';return;}
+  b.dataset.armed='1';b.textContent='もう一度押すと削除';setTimeout(()=>{delete b.dataset.armed;b.textContent='全データを削除';},3000);
+};
+dlg.addEventListener('close',()=>{
+  if(dlg.returnValue!=='ok')return;
+  const kind=$('engine').value,key=$('apikey').value.trim();
+  const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
+  ls.set('engine',kind);ls.set('gmkey',key);
+  if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();}}
+});
+
+const drop=$('drop');let dc=0;
+addEventListener('dragenter',e=>{if(!e.dataTransfer||![...e.dataTransfer.types].includes('Files'))return;e.preventDefault();dc++;drop.hidden=false;});
+addEventListener('dragleave',()=>{if(--dc<=0){dc=0;drop.hidden=true;}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTransfer)addFiles([...e.dataTransfer.files]);});
+
+(async()=>{
+  await DB.open();
+  acts=(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+  await initEngine();
+})();
+window.__addFiles=addFiles;
+}
+</script>
+</body>
+</html>
