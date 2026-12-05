@@ -1,10 +1,23 @@
-﻿# 時計の GARMIN\Activity から、まだコピーしていない FIT を iCloud Drive にコピーします。
+﻿# 時計の GARMIN\Activity から、まだ保存していない FIT をデータ用リポジトリにコピーし、GitHub に送ります。
 # 使い方: 時計を USB で接続し、copy-garmin-fit.bat をダブルクリック
 param(
   [string]$DeviceName = 'Forerunner 265S',
-  [string]$Dest = (Join-Path $env:USERPROFILE 'iCloudDrive\移動ログ')
+  [string]$Dest = (Join-Path $env:USERPROFILE 'gps-data')
 )
 $ErrorActionPreference = 'Stop'
+
+if (-not (Test-Path (Join-Path $Dest '.git'))) {
+  Write-Host "保存先 $Dest がデータ用リポジトリ（git clone したフォルダ）ではありません。"
+  Write-Host "README の「初回の準備」を確認してください。"
+  exit 1
+}
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+  Write-Host "git が見つかりません。Git for Windows をインストールしてください。"
+  exit 1
+}
+
+# 先に GitHub 側の最新を取り込んでおく（他の PC から送った場合に備えて）
+git -C $Dest pull --quiet --ff-only 2>&1 | Out-Null
 
 $shell = New-Object -ComObject Shell.Application
 $pc = $shell.NameSpace(17)   # 「PC」
@@ -23,11 +36,6 @@ foreach ($name in 'Internal Storage', 'GARMIN', 'Activity') {
   if (-not $next -and $name -eq 'Internal Storage' -and $items.Count -eq 1) { $next = $items[0] }
   if (-not $next) { Write-Host "時計の中に「$name」フォルダが見つかりません。"; exit 1 }
   $cur = $next
-}
-
-if (-not (Test-Path $Dest)) {
-  Write-Host "保存先を作成します: $Dest"
-  New-Item -ItemType Directory -Force -Path $Dest | Out-Null
 }
 
 $copied = 0; $skipped = 0; $failed = 0
@@ -55,5 +63,17 @@ foreach ($it in @($cur.GetFolder.Items())) {
 }
 
 Write-Host ""
-Write-Host "完了: 新規 $copied 件 / コピー済み $skipped 件 / 失敗 $failed 件"
-Write-Host "保存先: $Dest"
+Write-Host "コピー: 新規 $copied 件 / 保存済み $skipped 件 / 失敗 $failed 件"
+
+if ($copied -gt 0) {
+  # コミットの作成者が未設定なら、GitHub の匿名アドレスを使う
+  if (-not (git -C $Dest config user.email)) {
+    $owner = ((git -C $Dest remote get-url origin) -replace '\.git$', '' -split '[/:]')[-2]
+    git -C $Dest config user.name $owner
+    git -C $Dest config user.email "$owner@users.noreply.github.com"
+  }
+  git -C $Dest add -A
+  git -C $Dest commit --quiet -m ("{0} 件の記録を追加" -f $copied)
+  git -C $Dest push --quiet
+  if ($LASTEXITCODE -eq 0) { Write-Host "GitHub に送信しました。" } else { Write-Host "GitHub への送信に失敗しました。ネット接続とログイン状態を確認してください。" }
+}

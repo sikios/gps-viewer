@@ -74,6 +74,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
   <input id="file" type="file" multiple hidden>
   <select id="base" class="btn" aria-label="地図の種類"></select>
   <button id="all" class="btn" type="button">全体表示</button>
+  <button id="syncBtn" class="btn" type="button" hidden>同期</button>
   <button id="settingsBtn" class="btn" type="button">設定</button>
 </header>
 <main>
@@ -85,7 +86,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <div><b id="sT">0:00</b><span>時間</span></div>
     </div>
     <ul id="list"></ul>
-    <div class="note"><span id="info"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内にだけ保存され、外部には送信されません（地図画像の取得通信のみ）。</div>
+    <div class="note"><span id="info"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内に保存されます。位置情報を外部に送信することはありません。</div>
   </aside>
 </main>
 <div id="drop" hidden>ここにドロップ</div>
@@ -100,13 +101,18 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     </select>
     <label for="apikey">Google Maps API キー</label>
     <input id="apikey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
-    <p>キーはこの端末のブラウザ内にだけ保存されます。Google Cloud でキーに「ウェブサイト」制限をかけておいてください。設定用リンクを貼り付けても読み取れます。</p>
+    <p>Google Cloud でキーに「ウェブサイト」制限をかけておいてください。設定用リンクを貼り付けると、リンク内の設定をまとめて読み取ります。</p>
+    <label for="ghrepo">データ用 GitHub リポジトリ</label>
+    <input id="ghrepo" type="text" autocomplete="off" spellcheck="false" placeholder="ユーザー名/gps-data">
+    <label for="ghtoken">GitHub トークン（読み取り専用）</label>
+    <input id="ghtoken" type="text" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    <p>設定すると、起動時と「同期」ボタンでリポジトリ内の FIT / GPX から新しいものだけを取り込みます。キーとトークンはこの端末のブラウザ内にだけ保存されます。</p>
     <button type="button" class="btn" id="shareBtn" style="margin-top:8px">他の端末に設定を送る</button>
     <div id="share" hidden>
       <div id="qr"></div>
       <input id="shareLink" type="text" readonly aria-label="設定用リンク">
       <button type="button" class="btn" id="copyLink">リンクをコピー</button>
-      <p>このリンクと QR コードには API キーが含まれます。自分の端末以外には送らないでください。iPhone のカメラで読み取ると、開いたブラウザに設定が保存されます。</p>
+      <p>このリンクと QR コードには API キーと GitHub トークンが含まれます。自分の端末以外には送らないでください。iPhone のカメラで読み取ると、開いたブラウザに設定が保存されます。</p>
     </div>
     <label>保存データ</label>
     <p id="storeInfo">-</p>
@@ -227,12 +233,12 @@ const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k
 
 /* ---------- storage (IndexedDB) ---------- */
 const DB={db:null,
-  open(){return new Promise(res=>{try{const r=indexedDB.open('gpslog',1);r.onupgradeneeded=()=>r.result.createObjectStore('acts',{keyPath:'id'});r.onsuccess=()=>{this.db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});},
-  tx(mode){return this.db&&this.db.transaction('acts',mode).objectStore('acts');},
-  all(){return new Promise(res=>{const s=this.tx('readonly');if(!s)return res([]);const r=s.getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>res([]);});},
-  put(a){const s=this.tx('readwrite');if(s)s.put(a);},
+  open(){return new Promise(res=>{try{const r=indexedDB.open('gpslog',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('acts'))d.createObjectStore('acts',{keyPath:'id'});if(!d.objectStoreNames.contains('synced'))d.createObjectStore('synced',{keyPath:'path'});};r.onsuccess=()=>{this.db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});},
+  tx(mode,st='acts'){return this.db&&this.db.transaction(st,mode).objectStore(st);},
+  all(st='acts'){return new Promise(res=>{const s=this.tx('readonly',st);if(!s)return res([]);const r=s.getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>res([]);});},
+  put(a,st='acts'){const s=this.tx('readwrite',st);if(s)s.put(a);},
   del(id){const s=this.tx('readwrite');if(s)s.delete(id);},
-  clear(){const s=this.tx('readwrite');if(s)s.clear();}
+  clear(){for(const st of ['acts','synced']){const s=this.tx('readwrite',st);if(s)s.clear();}}
 };
 const strip=a=>({id:a.id,name:a.name,label:a.label,start:a.start,elapsed:a.elapsed,distance:a.distance,points:a.points,visible:a.visible});
 
@@ -323,30 +329,89 @@ function parseGPX(text){
 // keep stored tracks small: drop points closer than ~3 m to the previous kept one
 function thin(p){if(p.length<3)return p;const o=[p[0]];for(let i=1;i<p.length-1;i++){if(hav(o[o.length-1],p[i])>=3)o.push(p[i]);}o.push(p[p.length-1]);return o.map(q=>({lat:+q.lat.toFixed(6),lon:+q.lon.toFixed(6),t:q.t}));}
 
-async function addFiles(files){
-  const err=[];let added=0,nogps=0,dup=0;
-  for(const f of files){
-    try{
-      let a;
-      if(/\.fit$/i.test(f.name)){
-        const r=parseFIT(await f.arrayBuffer());
-        a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
-      }else if(/\.gpx$/i.test(f.name)){
-        a=parseGPX(await f.text());
-      }else{err.push(f.name+': 未対応の形式');continue;}
-      a.name=f.name;a.id=f.name+'|'+(a.start||0);
-      if(a.points.length<2){nogps++;continue;}
-      if(acts.some(x=>x.id===a.id)){dup++;continue;}
-      if(!a.distance&&a.points.length>1)a.distance=pathLen(a.points);
-      a.points=thin(a.points);a.visible=a.points.length>1;
-      acts.push(a);DB.put(strip(a));added++;
-    }catch(e){err.push(f.name+': '+e.message);}
-  }
-  showErr(err.join(' / '));
-  const msg=[`${added} 件を追加`];if(dup)msg.push(`読み込み済み ${dup} 件`);if(nogps)msg.push(`位置情報なし ${nogps} 件はスキップ`);
-  $('info').textContent=msg.join('、');clearTimeout(addFiles.t);addFiles.t=setTimeout(()=>{$('info').textContent='';},8000);
-  render(added>0);
+const isTrack=n=>/\.(fit|gpx)$/i.test(n);
+function parseBuffer(name,buf){
+  let a;
+  if(/\.fit$/i.test(name)){
+    const r=parseFIT(buf);
+    a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
+  }else if(/\.gpx$/i.test(name)){
+    a=parseGPX(new TextDecoder().decode(buf));
+  }else throw new Error('未対応の形式');
+  a.name=name;a.id=name+'|'+(a.start||0);
+  return a;
 }
+// returns 'added' | 'dup' | 'nogps'
+function ingest(a){
+  if(a.points.length<2)return'nogps';
+  if(acts.some(x=>x.id===a.id))return'dup';
+  if(!a.distance)a.distance=pathLen(a.points);
+  a.points=thin(a.points);a.visible=true;
+  acts.push(a);DB.put(strip(a));return'added';
+}
+function report(c,err,extra){
+  showErr(err.join(' / '));
+  const msg=[(extra||'')+`${c.added} 件を追加`];if(c.dup)msg.push(`読み込み済み ${c.dup} 件`);if(c.nogps)msg.push(`位置情報なし ${c.nogps} 件はスキップ`);
+  info(msg.join('、'),8000);
+}
+function info(m,ms){$('info').textContent=m;clearTimeout(info.t);if(ms)info.t=setTimeout(()=>{$('info').textContent='';},ms);}
+
+async function addFiles(files){
+  const err=[],c={added:0,dup:0,nogps:0};
+  for(const f of files){
+    if(!isTrack(f.name)){err.push(f.name+': 未対応の形式');continue;}
+    try{c[ingest(parseBuffer(f.name,await f.arrayBuffer()))]++;}
+    catch(e){err.push(f.name+': '+e.message);}
+  }
+  report(c,err);
+  render(c.added>0);
+}
+
+/* ---------- GitHub sync ---------- */
+let syncing=false,lastSync=0;
+function ghConf(){const repo=(ls.get('ghrepo')||'').trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,''),tok=(ls.get('ghtoken')||'').trim();return repo&&tok?{repo,tok}:null;}
+async function gh(conf,path,accept){
+  const r=await fetch('https://api.github.com/repos/'+conf.repo+path,{headers:{Authorization:'Bearer '+conf.tok,Accept:accept||'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},cache:'no-store'});
+  if(r.status===401)throw new Error('GitHub トークンが無効か期限切れです。設定で新しいトークンを入力してください。');
+  if(r.status===404||r.status===403)throw new Error('データ用リポジトリが見つからないか、トークンに読み取り権限がありません（'+conf.repo+'）。');
+  if(r.status===409)return null; // empty repository
+  if(!r.ok)throw new Error('GitHub との通信に失敗しました（'+r.status+'）。');
+  return r;
+}
+async function syncGitHub(){
+  const conf=ghConf();$('syncBtn').hidden=!conf;
+  if(!conf||syncing)return;
+  syncing=true;lastSync=Date.now();$('syncBtn').disabled=true;info('GitHub と同期中…');
+  const err=[],c={added:0,dup:0,nogps:0};
+  try{
+    const r=await gh(conf,'/git/trees/HEAD?recursive=1');
+    if(!r){info('データ用リポジトリはまだ空です。',6000);return;}
+    const tree=await r.json();
+    const done=new Map((await DB.all('synced')).map(s=>[s.path,s.sha]));
+    const todo=tree.tree.filter(t=>t.type==='blob'&&isTrack(t.path)&&done.get(t.path)!==t.sha);
+    let k=0;
+    const work=async()=>{
+      while(todo.length){
+        const t=todo.shift();
+        try{
+          const b=await gh(conf,'/git/blobs/'+t.sha,'application/vnd.github.raw');
+          const name=t.path.split('/').pop();
+          c[ingest(parseBuffer(name,await b.arrayBuffer()))]++;
+          DB.put({path:t.path,sha:t.sha},'synced');
+        }catch(e){err.push(t.path+': '+e.message);if(/トークン|リポジトリ/.test(e.message))todo.length=0;}
+        info(`GitHub と同期中… ${++k} 件確認`);
+      }
+    };
+    await Promise.all([work(),work(),work(),work()]);
+    if(tree.truncated)err.push('ファイル数が多すぎて一部を取得できませんでした');
+    if(c.added||err.length)report(c,err,'同期完了: ');else info('同期完了（新しい記録はありません）',4000);
+    render(c.added>0);
+  }catch(e){info('');showErr(e.message);}
+  finally{syncing=false;$('syncBtn').disabled=false;}
+}
+$('syncBtn').onclick=()=>syncGitHub();
+// re-sync when the app comes back to the foreground (at most once a minute)
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastSync>60000)syncGitHub();});
 
 function render(fit){
   acts.forEach(a=>{if(a.handle){a.handle.remove();a.handle=null;}});
@@ -393,6 +458,7 @@ $('all').onclick=()=>render(true);
 const dlg=$('settings');
 $('settingsBtn').onclick=()=>{
   $('engine').value=ls.get('engine')||'gsi';$('apikey').value=ls.get('gmkey')||'';
+  $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';
   const pts=acts.reduce((s,a)=>s+a.points.length,0);
   $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
   dlg.showModal();
@@ -402,14 +468,31 @@ $('clearAll').onclick=e=>{
   if(b.dataset.armed){acts.forEach(a=>a.handle&&a.handle.remove());acts=[];DB.clear();render(false);delete b.dataset.armed;b.textContent='全データを削除';$('storeInfo').textContent='0 件';return;}
   b.dataset.armed='1';b.textContent='もう一度押すと削除';setTimeout(()=>{delete b.dataset.armed;b.textContent='全データを削除';},3000);
 };
-// a pasted setup link is accepted in the key field as well
-function keyFrom(v){v=(v||'').trim();const m=v.match(/[#&]key=([^&\s]+)/);return m?decodeURIComponent(m[1]):v;}
-function setupLink(key){return location.origin+location.pathname+'#key='+encodeURIComponent(key);}
+// setup link: #key=...&ghrepo=...&ghtoken=...
+const SETUP=['key','ghrepo','ghtoken'];
+function parseSetup(s){const o={};for(const k of SETUP){const m=String(s||'').match(new RegExp('[#&]'+k+'=([^&\\s]+)'));if(m)o[k]=decodeURIComponent(m[1]);}return o;}
+// a setup link pasted into any field fills all fields
+const FIELD={apikey:'key',ghrepo:'ghrepo',ghtoken:'ghtoken'};
+Object.keys(FIELD).forEach(id=>{
+  const el=$(id);
+  el.addEventListener('focus',()=>{el.dataset.prev=el.value;});
+  el.addEventListener('input',()=>{
+    const o=parseSetup(el.value);
+    if(!Object.keys(o).length){el.dataset.prev=el.value;return;}
+    for(const [fid,k] of Object.entries(FIELD)){const f=$(fid);f.value=o[k]??(f===el?(el.dataset.prev||''):f.value);}
+    if(o.key)$('engine').value='google';
+  });
+});
+function setupLink(){
+  const v={key:$('apikey').value.trim(),ghrepo:$('ghrepo').value.trim(),ghtoken:$('ghtoken').value.trim()};
+  const q=SETUP.filter(k=>v[k]).map(k=>k+'='+encodeURIComponent(v[k])).join('&');
+  return q?location.origin+location.pathname+'#'+q:'';
+}
 function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('読み込み失敗'));document.head.appendChild(s);});}
 $('shareBtn').onclick=async()=>{
-  const key=keyFrom($('apikey').value);
-  if(!key){$('storeInfo').textContent='先に API キーを入力してください。';return;}
-  const link=setupLink(key);$('shareLink').value=link;$('share').hidden=false;$('qr').textContent='QR コードを作成中…';
+  const link=setupLink();
+  if(!link){$('storeInfo').textContent='先に API キーか GitHub の設定を入力してください。';return;}
+  $('shareLink').value=link;$('share').hidden=false;$('qr').textContent='QR コードを作成中…';
   try{
     if(!window.qrcode)await loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js');
     const q=qrcode(0,'M');q.addData(link);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true});
@@ -424,10 +507,12 @@ $('copyLink').onclick=async e=>{
 dlg.addEventListener('close',()=>{
   $('share').hidden=true;$('qr').innerHTML='';$('shareLink').value='';
   if(dlg.returnValue!=='ok')return;
-  const kind=$('engine').value,key=keyFrom($('apikey').value);
+  const kind=$('engine').value,key=$('apikey').value.trim();
   const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
-  ls.set('engine',kind);ls.set('gmkey',key);
-  if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();}}
+  const ghChanged=$('ghrepo').value.trim()!==(ls.get('ghrepo')||'')||$('ghtoken').value.trim()!==(ls.get('ghtoken')||'');
+  ls.set('engine',kind);ls.set('gmkey',key);ls.set('ghrepo',$('ghrepo').value.trim());ls.set('ghtoken',$('ghtoken').value.trim());
+  if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();return;}}
+  if(ghChanged){showErr('');syncGitHub();$('syncBtn').hidden=!ghConf();}
 });
 
 const drop=$('drop');let dc=0;
@@ -437,17 +522,20 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTransfer)addFiles([...e.dataTransfer.files]);});
 
 (async()=>{
-  // setup link: #key=... saves the key on this browser, then removes it from the address bar
-  const hk=location.hash.match(/[#&]key=([^&]+)/);
-  if(hk){
-    ls.set('gmkey',decodeURIComponent(hk[1]));ls.set('engine','google');
+  // setup link: saves the settings on this browser, then removes them from the address bar
+  const hk=parseSetup(location.hash);
+  if(Object.keys(hk).length){
+    if(hk.key){ls.set('gmkey',hk.key);ls.set('engine','google');}
+    if(hk.ghrepo)ls.set('ghrepo',hk.ghrepo);
+    if(hk.ghtoken)ls.set('ghtoken',hk.ghtoken);
     try{history.replaceState(null,'',location.pathname+location.search);}catch(e){location.hash='';}
   }
   await DB.open();
   acts=(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   await initEngine();
-  if(hk){$('info').textContent='設定用リンクから API キーを保存しました。';setTimeout(()=>{$('info').textContent='';},6000);}
+  if(Object.keys(hk).length)info('設定用リンクから設定を保存しました。',6000);
+  await syncGitHub();
 })();
 window.__addFiles=addFiles;
 }
