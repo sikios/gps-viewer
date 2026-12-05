@@ -324,7 +324,7 @@ function parseGPX(text){
 function thin(p){if(p.length<3)return p;const o=[p[0]];for(let i=1;i<p.length-1;i++){if(hav(o[o.length-1],p[i])>=3)o.push(p[i]);}o.push(p[p.length-1]);return o.map(q=>({lat:+q.lat.toFixed(6),lon:+q.lon.toFixed(6),t:q.t}));}
 
 async function addFiles(files){
-  const err=[];let added=0;
+  const err=[];let added=0,nogps=0,dup=0;
   for(const f of files){
     try{
       let a;
@@ -335,13 +335,16 @@ async function addFiles(files){
         a=parseGPX(await f.text());
       }else{err.push(f.name+': 未対応の形式');continue;}
       a.name=f.name;a.id=f.name+'|'+(a.start||0);
-      if(acts.some(x=>x.id===a.id))continue;
+      if(a.points.length<2){nogps++;continue;}
+      if(acts.some(x=>x.id===a.id)){dup++;continue;}
       if(!a.distance&&a.points.length>1)a.distance=pathLen(a.points);
       a.points=thin(a.points);a.visible=a.points.length>1;
       acts.push(a);DB.put(strip(a));added++;
     }catch(e){err.push(f.name+': '+e.message);}
   }
   showErr(err.join(' / '));
+  const msg=[`${added} 件を追加`];if(dup)msg.push(`読み込み済み ${dup} 件`);if(nogps)msg.push(`位置情報なし ${nogps} 件はスキップ`);
+  $('info').textContent=msg.join('、');clearTimeout(addFiles.t);addFiles.t=setTimeout(()=>{$('info').textContent='';},8000);
   render(added>0);
 }
 
