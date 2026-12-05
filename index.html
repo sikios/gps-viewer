@@ -43,6 +43,8 @@ aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-d
 .note{font-size:12px;color:var(--mute);padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
 #err{display:block;color:var(--danger);font-size:13px;margin-bottom:4px}
 #err:empty{display:none}
+#info{display:block;color:var(--accent);font-weight:600;font-size:13px;margin-bottom:4px}
+#info:empty{display:none}
 #drop{position:fixed;inset:0;background:color-mix(in srgb,var(--accent) 18%,transparent);border:3px dashed var(--accent);display:grid;place-items:center;font-size:20px;font-weight:700;color:var(--accent);z-index:2000;pointer-events:none}
 #drop[hidden]{display:none}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px;width:min(480px,calc(100vw - 32px))}
@@ -52,6 +54,10 @@ dialog label{display:block;font-weight:600;margin:14px 0 6px}
 dialog input[type=text],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 dialog p{margin:6px 0;font-size:13px;color:var(--mute)}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+#share{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#qr{display:grid;place-items:center;background:#fff;border-radius:6px;padding:8px;margin-bottom:10px}
+#qr svg{width:200px;height:200px}
+#shareLink{width:100%;font:13px ui-monospace,monospace;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);margin-bottom:8px}
 .gm-info{color:#15181d;font:14px/1.5 system-ui,sans-serif}
 @media(max-width:760px){
   main{grid-template-columns:1fr;grid-template-rows:55% 45%}
@@ -79,7 +85,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <div><b id="sT">0:00</b><span>時間</span></div>
     </div>
     <ul id="list"></ul>
-    <div class="note"><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内にだけ保存され、外部には送信されません（地図画像の取得通信のみ）。</div>
+    <div class="note"><span id="info"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内にだけ保存され、外部には送信されません（地図画像の取得通信のみ）。</div>
   </aside>
 </main>
 <div id="drop" hidden>ここにドロップ</div>
@@ -94,7 +100,14 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     </select>
     <label for="apikey">Google Maps API キー</label>
     <input id="apikey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
-    <p>キーはこの端末のブラウザ内にだけ保存されます。Google Cloud でキーに「ウェブサイト」制限をかけておいてください。</p>
+    <p>キーはこの端末のブラウザ内にだけ保存されます。Google Cloud でキーに「ウェブサイト」制限をかけておいてください。設定用リンクを貼り付けても読み取れます。</p>
+    <button type="button" class="btn" id="shareBtn" style="margin-top:8px">他の端末に設定を送る</button>
+    <div id="share" hidden>
+      <div id="qr"></div>
+      <input id="shareLink" type="text" readonly aria-label="設定用リンク">
+      <button type="button" class="btn" id="copyLink">リンクをコピー</button>
+      <p>このリンクと QR コードには API キーが含まれます。自分の端末以外には送らないでください。iPhone のカメラで読み取ると、開いたブラウザに設定が保存されます。</p>
+    </div>
     <label>保存データ</label>
     <p id="storeInfo">-</p>
     <div class="row">
@@ -386,9 +399,29 @@ $('clearAll').onclick=e=>{
   if(b.dataset.armed){acts.forEach(a=>a.handle&&a.handle.remove());acts=[];DB.clear();render(false);delete b.dataset.armed;b.textContent='全データを削除';$('storeInfo').textContent='0 件';return;}
   b.dataset.armed='1';b.textContent='もう一度押すと削除';setTimeout(()=>{delete b.dataset.armed;b.textContent='全データを削除';},3000);
 };
+// a pasted setup link is accepted in the key field as well
+function keyFrom(v){v=(v||'').trim();const m=v.match(/[#&]key=([^&\s]+)/);return m?decodeURIComponent(m[1]):v;}
+function setupLink(key){return location.origin+location.pathname+'#key='+encodeURIComponent(key);}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('読み込み失敗'));document.head.appendChild(s);});}
+$('shareBtn').onclick=async()=>{
+  const key=keyFrom($('apikey').value);
+  if(!key){$('storeInfo').textContent='先に API キーを入力してください。';return;}
+  const link=setupLink(key);$('shareLink').value=link;$('share').hidden=false;$('qr').textContent='QR コードを作成中…';
+  try{
+    if(!window.qrcode)await loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js');
+    const q=qrcode(0,'M');q.addData(link);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true});
+  }catch(e){$('qr').textContent='QR コードを作成できませんでした。リンクをコピーして使ってください。';}
+};
+$('copyLink').onclick=async e=>{
+  const b=e.currentTarget;
+  try{await navigator.clipboard.writeText($('shareLink').value);b.textContent='コピーしました';}
+  catch(err){$('shareLink').select();b.textContent='選択しました（手動でコピー）';}
+  setTimeout(()=>{b.textContent='リンクをコピー';},2500);
+};
 dlg.addEventListener('close',()=>{
+  $('share').hidden=true;$('qr').innerHTML='';$('shareLink').value='';
   if(dlg.returnValue!=='ok')return;
-  const kind=$('engine').value,key=$('apikey').value.trim();
+  const kind=$('engine').value,key=keyFrom($('apikey').value);
   const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
   ls.set('engine',kind);ls.set('gmkey',key);
   if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();}}
@@ -401,10 +434,17 @@ addEventListener('dragover',e=>e.preventDefault());
 addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTransfer)addFiles([...e.dataTransfer.files]);});
 
 (async()=>{
+  // setup link: #key=... saves the key on this browser, then removes it from the address bar
+  const hk=location.hash.match(/[#&]key=([^&]+)/);
+  if(hk){
+    ls.set('gmkey',decodeURIComponent(hk[1]));ls.set('engine','google');
+    try{history.replaceState(null,'',location.pathname+location.search);}catch(e){location.hash='';}
+  }
   await DB.open();
   acts=(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   await initEngine();
+  if(hk){$('info').textContent='設定用リンクから API キーを保存しました。';setTimeout(()=>{$('info').textContent='';},6000);}
 })();
 window.__addFiles=addFiles;
 }
