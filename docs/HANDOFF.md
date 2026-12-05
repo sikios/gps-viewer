@@ -48,6 +48,13 @@ docs/HANDOFF.md         このメモ
 - コピーがあれば commit して `git push -u origin HEAD`。コミット作成者が未設定なら `<owner>@users.noreply.github.com` を設定。
 - 前提: Git for Windows、`gps-data` を `%USERPROFILE%\gps-data` に clone 済み。
 
+### 時計の中身（2026-12-06 に MTP で確認）
+
+- ファイルがあるのは `GARMIN\Activity`（アクティビティの FIT）と設定類（`Settings.fit`, `Totals.fit`, `Records.fit`, `Sports\*.fit` など）。
+- 終日データ用の `Monitor`・`Sleep`・`Metrics`・`HRVStatus`・`SlpDisr`・`SUMMARY` は空。Shell.Application では `Monitor` などに名前のない項目が見えるが、実体はない（フォルダごとコピーしても空）。
+- 推測: スマホの Garmin Connect に Bluetooth で同期した時点で、時計から消えている。未検証。
+- このため、Monitor / Sleep の取り込みは見送った。必要になったら Garmin Connect 側からの取り出しを検討する。
+
 ## 現在の状況
 
 - 済み: ビューア公開、Google マップ表示、端末内保存、設定用リンク / QR、GitHub 同期の実装、データ用リポジトリ作成、読み取り専用トークン作成、`gps-data` の clone。
@@ -73,3 +80,4 @@ docs/HANDOFF.md         このメモ
 - テストは Playwright で、CDN（Leaflet, qrcode-generator）をローカルのファイルに差し替え、地図タイルと Google / GitHub への通信はモックした。
 - 日時は端末のローカル時刻で表示（日本時間の端末では FIT のファイル名と一致する）。
 - 色は日付ごとに割り当て。
+- IndexedDB の版を上げると、古い版のページを開いたままのタブがあるあいだ新しいページは待たされる（2026-12-06 に、これで地図が出なくなった）。いまは `onblocked` で案内を出して先に進み、`onversionchange` で古い側が接続を手放す。版を上げるときもこの仕組みは残すこと。
