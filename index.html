@@ -232,8 +232,24 @@ function pathLen(p){let d=0;for(let i=1;i<p.length;i++)d+=hav(p[i-1],p[i]);retur
 const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
 
 /* ---------- storage (IndexedDB) ---------- */
-const DB={db:null,
-  open(){return new Promise(res=>{try{const r=indexedDB.open('gpslog',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('acts'))d.createObjectStore('acts',{keyPath:'id'});if(!d.objectStoreNames.contains('synced'))d.createObjectStore('synced',{keyPath:'path'});};r.onsuccess=()=>{this.db=r.result;res();};r.onerror=()=>res();}catch(e){res();}});},
+const DB={db:null,onlate:null,
+  // Resolves once the database is open, or right away when another tab blocks the upgrade
+  // (an older version of this page still holding a connection). If it opens later, onlate() runs.
+  open(){return new Promise(res=>{
+    let done=false;const fin=()=>{if(!done){done=true;res();}};
+    try{
+      const r=indexedDB.open('gpslog',2);
+      r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('acts'))d.createObjectStore('acts',{keyPath:'id'});if(!d.objectStoreNames.contains('synced'))d.createObjectStore('synced',{keyPath:'path'});};
+      r.onblocked=()=>{showErr('このページを開いている別のタブ（またはホーム画面アプリ）があり、端末内に保存できません。ほかのタブを閉じてください。');fin();};
+      r.onsuccess=()=>{
+        const db=this.db=r.result;
+        // let a newer version of this page in another tab upgrade the database instead of waiting on us
+        db.onversionchange=()=>{db.close();if(this.db===db)this.db=null;showErr('別のタブで新しい版が開かれました。このページを再読み込みしてください。');};
+        if(done){showErr('');if(this.onlate)this.onlate();}else fin();
+      };
+      r.onerror=fin;
+    }catch(e){fin();}
+  });},
   tx(mode,st='acts'){return this.db&&this.db.transaction(st,mode).objectStore(st);},
   all(st='acts'){return new Promise(res=>{const s=this.tx('readonly',st);if(!s)return res([]);const r=s.getAll();r.onsuccess=()=>res(r.result||[]);r.onerror=()=>res([]);});},
   put(a,st='acts'){const s=this.tx('readwrite',st);if(s)s.put(a);},
@@ -269,11 +285,13 @@ function leafletEngine(el){
 function loadGoogle(key){
   return new Promise((res,rej)=>{
     if(window.google&&google.maps)return res();
-    window.__gmReady=()=>res();
+    // never wait forever: fall back to the GSI map if Google does not answer in time
+    const timer=setTimeout(()=>rej(new Error('Google マップの読み込みが時間内に終わりませんでした')),15000);
+    window.__gmReady=()=>{clearTimeout(timer);res();};
     window.gm_authFailure=()=>{showErr('Google マップの認証に失敗しました。API キーと「ウェブサイト」制限の URL を確認してください。');};
     const s=document.createElement('script');
     s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(key)+'&v=weekly&language=ja&region=JP&callback=__gmReady';
-    s.async=true;s.onerror=()=>rej(new Error('Google マップを読み込めませんでした'));
+    s.async=true;s.onerror=()=>{clearTimeout(timer);rej(new Error('Google マップを読み込めませんでした'));};
     document.head.appendChild(s);
   });
 }
@@ -530,8 +548,17 @@ addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTr
     if(hk.ghtoken)ls.set('ghtoken',hk.ghtoken);
     try{history.replaceState(null,'',location.pathname+location.search);}catch(e){location.hash='';}
   }
+  const loadStored=async()=>(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
+  // the database opened after another tab let go: show what was stored and save what was loaded meanwhile
+  DB.onlate=async()=>{
+    const stored=await loadStored(),ids=new Set(stored.map(a=>a.id));
+    acts.forEach(a=>{if(!ids.has(a.id))DB.put(strip(a));});
+    const have=new Set(acts.map(a=>a.id));
+    acts.push(...stored.filter(a=>!have.has(a.id)));
+    render(true);
+  };
   await DB.open();
-  acts=(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
+  acts=await loadStored();
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   await initEngine();
   if(Object.keys(hk).length)info('設定用リンクから設定を保存しました。',6000);
