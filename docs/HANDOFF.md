@@ -1,0 +1,74 @@
+# 引き継ぎメモ
+
+このリポジトリで作業を続けるための、これまでの経緯・構成・残作業のまとめです。
+（公開リポジトリなので、API キー・トークン・位置情報・個人情報はここに書かないこと）
+
+## 目的
+
+日々の移動を GPS で記録し、スマホ（iPhone）で地図に重ねて表示する個人用ツール。
+
+## 決定事項と理由
+
+| 項目 | 決定 | 理由・検討の経緯 |
+|---|---|---|
+| 記録手段 | 手持ちの Garmin Forerunner 265S（アクティビティを手動で開始・終了） | 追加費用なし、GPX/FIT で取り出せる。終日の自動記録は将来の検討事項 |
+| 終日記録の候補（未購入） | サンコー「お散歩ロガー2」（国内現行品、約 20 時間、出力形式は未確認） | i-gotU GT-600B は製造元が事業停止・在庫切れ。Columbus V-2000 は条件に合うが個人輸入。ESP32 での自作も可能（手持ちあり） |
+| 表示 | 単一ファイルの Web ページ（`index.html`）を GitHub Pages で公開 | iPhone で使うため。ホーム画面に追加して PWA 的に使う |
+| 地図 | Google Maps JavaScript API（キーはウェブサイト制限付き）。キー未設定時は国土地理院タイル（Leaflet） | 利用者の希望で Google マップ。地理院はキー不要の予備 |
+| データの置き場所 | 非公開リポジトリ（`gps-data`）に FIT を置き、ビューアが GitHub API で直接取得 | 端末ごとの読み込み操作をなくすため。中継サーバーは使わない方針 |
+| 不採用 | Strava 連携 | 2026 年の API ポリシー変更で無料可否が不明確、OAuth にクライアントシークレットが必要で中継サーバーが要るため |
+| 不採用 | iCloud Drive での手動運用 | GitHub 方式に移行（スクリプトの旧版はこの方式だった） |
+
+## 構成
+
+```
+index.html              ビューア本体（FIT パーサーも内蔵、外部依存は CDN の Leaflet と QR 生成のみ）
+manifest.webmanifest    ホーム画面追加用
+icon-180.png / icon-512.png
+tools/copy-garmin-fit.bat  ダブルクリック用ランチャー
+tools/copy-garmin-fit.ps1  時計 → gps-data へのコピーと push
+docs/HANDOFF.md         このメモ
+```
+
+### ビューア（index.html）
+
+- 読み込み: 「ファイルを開く」/ ドラッグ&ドロップ / GitHub 同期。FIT と GPX に対応。
+- FIT パーサー: 自前実装。`record`(20) の緯度経度・時刻、`session`(18) の種目・時間・距離を読む。`sub_sport` が屋内系（1, 6, 26, 58）なら「（屋内）」。
+- 位置情報のない記録は取り込まない。保存時に約 3 m 未満の点を間引く。
+- 保存先（端末ごと）:
+  - IndexedDB `gpslog` v2: `acts`（記録）、`synced`（同期済みのパスと sha）
+  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`base:<engine>`
+- GitHub 同期: `GET /repos/{repo}/git/trees/HEAD?recursive=1` で一覧を取り、`synced` にないか sha が変わった `.fit/.gpx` だけを `git/blobs/{sha}`（`Accept: application/vnd.github.raw`）で取得。同時 4 件。起動時・「同期」ボタン・アプリ復帰時（1 分に 1 回まで）に実行。
+- 設定用リンク: `#key=...&ghrepo=...&ghtoken=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
+- iPhone の注意: ホーム画面アプリと Safari は保存領域が別。QR は Safari で開くので、ホーム画面アプリにはリンクを貼り付けて設定する。
+
+### PC 用スクリプト（tools/copy-garmin-fit.ps1）
+
+- 「PC」配下の時計（既定名 `Forerunner 265S`）を Shell.Application（MTP）でたどり、`Internal Storage\GARMIN\Activity` の `YYYY-MM-DD-hh-mm-ss.fit` を `%USERPROFILE%\gps-data\YYYY\MM\` にコピー（既存はスキップ）。
+- コピーがあれば commit して `git push -u origin HEAD`。コミット作成者が未設定なら `<owner>@users.noreply.github.com` を設定。
+- 前提: Git for Windows、`gps-data` を `%USERPROFILE%\gps-data` に clone 済み。
+
+## 現在の状況
+
+- 済み: ビューア公開、Google マップ表示、端末内保存、設定用リンク / QR、GitHub 同期の実装、データ用リポジトリ作成、読み取り専用トークン作成、`gps-data` の clone。
+- 動作確認済み: ビューアの各機能（ヘッドレスブラウザ、GitHub API はモック）、PC と iPhone での Google マップ表示。
+- 未確認:
+  - **PC 用スクリプトの実行（Windows 上で一度も動かしていない）**。次の作業はここ：時計を接続して `copy-garmin-fit.bat` を実行し、ビューアで「同期」。
+  - 本物の GitHub API との同期（CORS・raw 取得）。
+
+## 残作業・改善候補
+
+- [ ] スクリプトの実行確認とエラー対応
+- [ ] Google Cloud でキーの制限（ウェブサイト: `https://sikios.github.io/gps-viewer/*`、API: Maps JavaScript API のみ）が正しいか確認
+- [ ] Maps JavaScript API の 1 日あたり読み込み回数の上限（割り当て）を設定
+- [ ] GitHub トークンの有効期限が来たら再発行し、各端末に設定し直す
+- [ ] 日付・期間での絞り込み、種目での絞り込み
+- [ ] ヒートマップ表示
+- [ ] Garmin の一括エクスポート（ZIP 内の FIT）の取り込み
+- [ ] 終日記録用ロガーを導入した場合、その出力形式への対応
+
+## 開発メモ
+
+- テストは Playwright で、CDN（Leaflet, qrcode-generator）をローカルのファイルに差し替え、地図タイルと Google / GitHub への通信はモックした。
+- 日時は端末のローカル時刻で表示（日本時間の端末では FIT のファイル名と一致する）。
+- 色は日付ごとに割り当て。
