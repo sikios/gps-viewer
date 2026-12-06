@@ -25,7 +25,23 @@ $script:quit = $false
 [void]$menu.Items.Add('終了', $null, { $script:quit = $true })
 $icon.ContextMenuStrip = $menu
 $icon.Visible = $true
+# 通知は Windows の標準の通知（通知センターにも残る）。使えなければ通知領域の吹き出しにする
+$toastAppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell1.0\powershell.exe'
+try {
+  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
+  [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
+  $useToast = $true
+} catch { $useToast = $false }
 function Notify($title, $text, $kind = 'Info') {
+  if ($useToast) {
+    try {
+      $esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
+      $x = New-Object Windows.Data.Xml.Dom.XmlDocument
+      $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $esc $title)</text><text>$(& $esc $text)</text></binding></visual></toast>")
+      [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($toastAppId).Show([Windows.UI.Notifications.ToastNotification]::new($x))
+      return
+    } catch {}
+  }
   $icon.BalloonTipIcon = $kind; $icon.BalloonTipTitle = $title; $icon.BalloonTipText = $text
   $icon.ShowBalloonTip(10000)
 }
