@@ -23,14 +23,14 @@ h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em;margin-right:au
 .btn{appearance:none;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;padding:8px 14px;border-radius:8px;cursor:pointer;min-height:40px;display:inline-flex;align-items:center}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .btn:hover{filter:brightness(.96)}
-main{display:grid;grid-template-columns:minmax(0,1fr) 340px;min-height:0}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
 #map{min-height:0;background:var(--panel)}
 aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
 .sum{padding:12px 16px;border-bottom:1px solid var(--line);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .sum b{display:block;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .sum span{font-size:12px;color:var(--mute)}
 #list{list-style:none;margin:0;padding:0;overflow-y:auto;flex:1;padding-bottom:env(safe-area-inset-bottom)}
-#list li{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 8px 10px 16px;border-bottom:1px solid var(--line);cursor:pointer}
+#list li{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:10px 6px 10px 14px;border-bottom:1px solid var(--line);cursor:pointer}
 #list li:hover{background:var(--panel)}
 #list li.off{opacity:.5}
 #list li.nogps{cursor:default}
@@ -78,12 +78,15 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
   /* phones: map from the top edge, then the buttons, then the list */
   /* iOS 26 blurs the top edge with the page background color: keep it dark, not white */
   html,body{background:#1c2027}
-  body{grid-template-rows:minmax(0,1fr) auto 38%;grid-template-areas:"map" "head" "list"}
+  body{grid-template-rows:minmax(0,1fr) auto 30%;grid-template-areas:"map" "head" "list"}
   main{display:contents}
   #map{grid-area:map}
   header{grid-area:head;background:var(--bg);gap:6px;padding:8px max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left));border-top:1px solid var(--line)}
   aside{grid-area:list;border-left:0}
   h1{display:none}
+  /* phones: keep only messages in the footer, so the list gets the room */
+  .about{display:none}
+  .note:not(:has(span:not(:empty):not(.about))){display:none}
   .btn{padding:6px 9px;font-size:13px;min-height:36px}
   #map .leaflet-top{top:env(safe-area-inset-top)}
   /* settings as a bottom sheet, so the map above stays visible while previewing */
@@ -109,7 +112,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <div><b id="sT">0:00</b><span>時間</span></div>
     </div>
     <ul id="list"></ul>
-    <div class="note"><span id="info"></span><span id="warn"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内に保存されます。位置情報を外部に送信することはありません。</div>
+    <div class="note"><span id="info"></span><span id="warn"></span><span id="err"></span><span class="about">FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内に保存されます。位置情報を外部に送信することはありません。</span></div>
   </aside>
 </main>
 <div id="drop" hidden>ここにドロップ</div>
