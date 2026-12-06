@@ -38,6 +38,7 @@ aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-d
 #list li:hover{background:var(--panel)}
 #list li.off{opacity:.5}
 #list li.filt{display:none}
+#list li.sel{background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 3px 0 0 var(--accent)}
 /* sport chips: show / hide each sport on the map (long-press: that sport only) */
 #chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line)}
 .chip{appearance:none;flex:none;display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;padding:5px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -391,20 +392,26 @@ const GSI={
   std:['標準地図','https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'],
   photo:['航空写真','https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg']
 };
+// how a track looks: normal, sel (the chosen record: thick, opaque, in front) or dim (the others while one is chosen)
+const trackLook=m=>m==='sel'?{w:7,op:1,dot:1}:m==='dim'?{w:3,op:Math.min(lineOpacity(),.9)*.3,dot:.3}:{w:4,op:lineOpacity(),dot:1};
 function leafletEngine(el){
   const map=L.map(el).setView([36.2,138.3],5);
+  let onBlank=null;map.on('click',()=>onBlank&&onBlank());
   const attr='<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a>';
   let base=null;
   return{
     bases:Object.entries(GSI).map(([k,v])=>[k,v[0]]),
     setBase(k){if(base)map.removeLayer(base);base=L.tileLayer(GSI[k][1],{attribution:attr,maxZoom:18}).addTo(map);},
-    addTrack(pts,color,html){
-      const ll=pts.map(p=>[p.lat,p.lon]);
-      const line=L.polyline(ll,{color,weight:4,opacity:lineOpacity()}).bindPopup(html);
-      const g=L.layerGroup([line,
-        L.circleMarker(ll[0],{radius:5,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).bindTooltip('スタート'),
-        L.circleMarker(ll[ll.length-1],{radius:5,color,weight:2,fillColor:'#fff',fillOpacity:1}).bindTooltip('ゴール')]).addTo(map);
-      return{remove(){map.removeLayer(g);},open(){line.openPopup();}};
+    onBlank(f){onBlank=f;},
+    addTrack(pts,color,html,onPick){
+      const ll=pts.map(p=>[p.lat,p.lon]),k=trackLook('normal');
+      const line=L.polyline(ll,{color,weight:k.w,opacity:k.op,bubblingMouseEvents:false}).bindPopup(html);
+      const ends=[L.circleMarker(ll[0],{radius:5,color:'#fff',weight:2,fillColor:color,fillOpacity:1,bubblingMouseEvents:false}).bindTooltip('スタート'),
+        L.circleMarker(ll[ll.length-1],{radius:5,color,weight:2,fillColor:'#fff',fillOpacity:1,bubblingMouseEvents:false}).bindTooltip('ゴール')];
+      line.on('click',()=>onPick&&onPick());
+      const g=L.layerGroup([line,...ends]).addTo(map);
+      return{remove(){map.removeLayer(g);},open(){line.openPopup();},
+        look(m){const k=trackLook(m);line.setStyle({weight:k.w,opacity:k.op});ends.forEach(e=>e.setStyle({opacity:k.dot,fillOpacity:k.dot}));if(m==='sel'){line.bringToFront();ends.forEach(e=>e.bringToFront());}}};
     },
     fit(b){if(b)map.fitBounds([[b.s,b.w],[b.n,b.e]],{paddingTopLeft:[30,30+overlayH()],paddingBottomRight:[30+rightW(),30+underH()]});}
   };
@@ -425,17 +432,20 @@ function loadGoogle(key){
 function googleEngine(el){
   const map=new google.maps.Map(el,{center:{lat:36.2,lng:138.3},zoom:5,mapTypeControl:false,streetViewControl:false,fullscreenControl:false,cameraControl:!narrow.matches,clickableIcons:false,gestureHandling:'greedy'});
   const info=new google.maps.InfoWindow();
-  const dot=(fill,stroke)=>({icon:{path:google.maps.SymbolPath.CIRCLE,scale:5,fillColor:fill,fillOpacity:1,strokeColor:stroke,strokeWeight:2}});
+  let onBlank=null;map.addListener('click',()=>onBlank&&onBlank());
+  const dot=(fill,stroke,op=1)=>({icon:{path:google.maps.SymbolPath.CIRCLE,scale:5,fillColor:fill,fillOpacity:op,strokeColor:stroke,strokeWeight:2,strokeOpacity:op}});
+  const ends=(color,op)=>[Object.assign(dot(color,'#ffffff',op),{offset:'0%'}),Object.assign(dot('#ffffff',color,op),{offset:'100%'})];
   return{
     bases:[['roadmap','地図'],['hybrid','航空写真'],['terrain','地形']],
     setBase(k){map.setMapTypeId(k);},
-    addTrack(pts,color,html){
-      const path=pts.map(p=>({lat:p.lat,lng:p.lon}));
-      const line=new google.maps.Polyline({path,map,strokeColor:color,strokeWeight:4,strokeOpacity:lineOpacity(),
-        icons:[Object.assign(dot(color,'#ffffff'),{offset:'0%'}),Object.assign(dot('#ffffff',color),{offset:'100%'})]});
+    onBlank(f){onBlank=f;},
+    addTrack(pts,color,html,onPick){
+      const path=pts.map(p=>({lat:p.lat,lng:p.lon})),k=trackLook('normal');
+      const line=new google.maps.Polyline({path,map,strokeColor:color,strokeWeight:k.w,strokeOpacity:k.op,zIndex:1,icons:ends(color,1)});
       const open=(pos)=>{info.setContent('<div class="gm-info">'+html+'</div>');info.setPosition(pos||path[Math.floor(path.length/2)]);info.open({map});};
-      line.addListener('click',e=>open(e.latLng));
-      return{remove(){line.setMap(null);info.close();},open(){open();}};
+      line.addListener('click',e=>{open(e.latLng);onPick&&onPick();});
+      return{remove(){line.setMap(null);info.close();},open(){open();},
+        look(m){const k=trackLook(m);line.setOptions({strokeWeight:k.w,strokeOpacity:k.op,zIndex:m==='sel'?3:1,icons:ends(color,k.dot)});}};
     },
     fit(b){if(b)map.fitBounds({south:b.s,west:b.w,north:b.n,east:b.e},{top:30+overlayH(),left:30,right:30+rightW(),bottom:30+underH()});}
   };
@@ -462,6 +472,7 @@ async function initEngine(){
   const saved=ls.get('base:'+used);if(saved&&eng.bases.some(b=>b[0]===saved))sel.value=saved;
   eng.setBase(sel.value);
   sel.onchange=()=>{eng.setBase(sel.value);ls.set('base:'+used,sel.value);};
+  eng.onBlank(()=>pick(null));   // a tap on the map away from the lines clears the choice
   acts.forEach(a=>a.handle=null);
   render(true);
 }
@@ -613,7 +624,7 @@ function render(fit){
     if(!filt)shown++;
     if(has&&a.visible&&!filt&&eng){
       const html=`<b>${esc(a.label)}</b><br>${a.start?fmtDate(a.start):''}<br>${((a.distance||0)/1000).toFixed(2)} km ・ ${fmtDur(a.elapsed)}`;
-      a.handle=eng.addTrack(a.points,c,html);
+      a.handle=eng.addTrack(a.points,c,html,()=>pick(a.id,true));
       for(const p of a.points){if(!b)b={s:p.lat,n:p.lat,w:p.lon,e:p.lon};else{b.s=Math.min(b.s,p.lat);b.n=Math.max(b.n,p.lat);b.w=Math.min(b.w,p.lon);b.e=Math.max(b.e,p.lon);}}
       n++;dist+=a.distance||0;dur+=a.elapsed||0;
     }
@@ -628,6 +639,18 @@ function render(fit){
   $('list').innerHTML=rows.length?rows.join(''):'<li class="empty">記録がありません。「同期」で GitHub から取り込むか、「設定」の「ファイルを開く」で FIT / GPX ファイルを読み込んでください。PC ではこの画面へのドラッグ&ドロップでも読み込めます。読み込んだデータはこの端末に保存され、次回も表示されます。</li>';
   $('sN').textContent=n;$('sD').textContent=(dist/1000).toFixed(1);$('sT').textContent=fmtDur(dur);
   if(fit&&eng)eng.fit(b);
+  applyPick();
+}
+// the chosen record (a tap on its row or its line): drawn thick and in front, the others faded
+let selId=null;
+function pick(id,fromMap){
+  selId=id;applyPick();
+  if(fromMap&&id!=null){const i=acts.findIndex(a=>a.id===id),li=document.querySelector(`#list li[data-i="${i}"]`);if(li)li.scrollIntoView({block:'nearest',behavior:'smooth'});}
+}
+function applyPick(){
+  const on=selId!=null&&acts.some(a=>a.id===selId&&a.handle);
+  acts.forEach(a=>a.handle&&a.handle.look(!on?'normal':a.id===selId?'sel':'dim'));
+  document.querySelectorAll('#list li[data-i]').forEach(li=>li.classList.toggle('sel',on&&acts[+li.dataset.i].id===selId));
 }
 
 function boundsOf(pts){const b={s:90,n:-90,w:180,e:-180};for(const p of pts){b.s=Math.min(b.s,p.lat);b.n=Math.max(b.n,p.lat);b.w=Math.min(b.w,p.lon);b.e=Math.max(b.e,p.lon);}return b;}
@@ -641,7 +664,8 @@ $('list').addEventListener('click',e=>{
   if(a.points.length<2)return;
   if(e.target.matches('input')){a.visible=e.target.checked;DB.put(strip(a));render(false);return;}
   if(!a.visible){a.visible=true;DB.put(strip(a));render(false);}
-  eng.fit(boundsOf(a.points));a.handle&&a.handle.open();
+  if(selId===a.id){pick(null);return;}   // a second tap on the chosen row lets it go
+  pick(a.id);eng.fit(boundsOf(a.points));a.handle&&a.handle.open();
 });
 $('file').onchange=async e=>{const f=[...e.target.files];e.target.value='';await addFiles(f);if(dlg.open)storeText();};
 $('all').onclick=()=>render(true);
