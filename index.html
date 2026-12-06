@@ -306,7 +306,9 @@ const STD_NAMES=new Set(['ラン','トレッドミル','屋内トラック','ト
 const isStdName=n=>STD_NAMES.has(n.replace(/\s+/g,'').toLowerCase());
 const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d6336c','#5c6b00'];
 // fixed colors for common sports, so a sport keeps its color whatever else is loaded
-const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4'};
+const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4','ドライブ':'#f29e00'};
+// sports listed in the color picker even before any record of them exists
+const ALWAYS_SPORTS=['ドライブ'];
 const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
 // colors the user picked per sport (setting "sportColors"), on top of SPORT_COLOR
 // line opacity (setting "lineOpacity", 0.2-1); the dialog shows it as transparency %
@@ -665,8 +667,7 @@ let scDraft={};
 function drawSportColors(){
   const box=$('sportColors');box.hidden=$('colorBy').value!=='sport';
   if(box.hidden)return;
-  const keys=sortSports([...new Set(acts.map(sportKey))]);
-  if(!keys.length){box.innerHTML='<p>記録を読み込むと、種目ごとに色を選べます。</p>';return;}
+  const keys=sortSports([...new Set([...acts.map(sportKey),...ALWAYS_SPORTS])]);
   const m=sportColorMap(keys,scDraft);
   box.innerHTML=keys.map(k=>`<div class="scRow"><span>${esc(k)}</span><div>${COLORS.map((c,i)=>`<button type="button" class="dot" data-k="${esc(k)}" data-c="${c}" style="background:${c}" aria-label="${esc(k)}を色 ${i+1} にする" aria-pressed="${m.get(k)===c}"></button>`).join('')}</div></div>`).join('')
     +'<button type="button" class="btn" id="scReset">既定の色に戻す</button>';
