@@ -40,7 +40,7 @@ docs/HANDOFF.md         このメモ
 - 位置情報のない記録は取り込まない。保存時に約 3 m 未満の点を間引く。
 - 保存先（端末ごと）:
   - IndexedDB `gpslog` v2: `acts`（記録）、`synced`（同期済みのパスと sha）
-  - localStorage: `engine`（google / gsi、未設定なら google。キーがなければ黙って地理院）、`gmkey`、`ghrepo`、`ghtoken`、`ghexp`（トークンの有効期限、利用者が入力）、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
+  - localStorage: `engine`（google / gsi、未設定なら google。キーがなければ黙って地理院）、`gmkey`、`ghrepo`、`ghtoken`、`ghexp`（トークンの有効期限、利用者が入力）、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）、`hideSports`（種目チップで消した種目の配列）
 - GitHub 同期: `GET /repos/{repo}/git/trees/HEAD?recursive=1` で一覧を取り、`synced` にないか sha が変わった `.fit/.gpx` だけを `git/blobs/{sha}`（`Accept: application/vnd.github.raw`）で取得。同時 4 件。起動時・「同期」ボタン・アプリ復帰時（1 分に 1 回まで）に実行。
 - 設定用リンク: `#key=...&ghrepo=...&ghtoken=...&ghexp=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
 - iPhone の注意: ホーム画面アプリと Safari は保存領域が別。QR は Safari で開くので、ホーム画面アプリにはリンクを貼り付けて設定する。
@@ -80,7 +80,8 @@ docs/HANDOFF.md         このメモ
 - [ ] Google Cloud でキーの制限（ウェブサイト: `https://sikios.github.io/gps-viewer/*`、API: Maps JavaScript API のみ）が正しいか確認
 - [ ] Maps JavaScript API の 1 日あたり読み込み回数の上限（割り当て）を設定
 - [ ] GitHub トークンの有効期限が来たら再発行し、各端末に設定し直す（設定に有効期限を入れておくと 7 日前からビューアに表示。GitHub API の期限ヘッダーは CORS で読めないため手入力）
-- [ ] 日付・期間での絞り込み、種目での絞り込み
+- [ ] 日付・期間での絞り込み
+- [x] 種目での絞り込み（種目チップ。「すべて」が既定、押すと切り替え、長押しでその種目だけ。地図・一覧・集計に反映。スマホは地図の下端、PC は一覧の上）
 - [ ] ヒートマップ表示
 - [ ] Garmin の一括エクスポート（ZIP 内の FIT）の取り込み
 - [ ] 終日記録用ロガーを導入した場合、その出力形式への対応
