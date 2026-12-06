@@ -179,7 +179,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 function parseFIT(buf) {
   const dv = new DataView(buf);
   const FIT_EPOCH = 631065600; // 1989-12-31T00:00:00Z
-  const out = { points: [], sport: null, subSport: null, start: null, elapsed: null, distance: null };
+  const out = { points: [], sport: null, subSport: null, start: null, elapsed: null, distance: null, profile: null };
   let off = 0;
   while (off + 12 <= dv.byteLength) {
     const hsize = dv.getUint8(off);
@@ -239,8 +239,10 @@ function parseFIT(buf) {
         if (v[2] != null) out.start = (v[2] + FIT_EPOCH) * 1000;
         if (v[7] != null) out.elapsed = v[7] / 1000;
         if (v[9] != null) out.distance = v[9] / 100;
-      } else if (def.g === 12 && out.sport == null && v[0] != null) {
-        out.sport = v[0];
+        if (v[110]) out.profile = v[110];   // the activity's name on the watch, e.g. ラン, ドライブ
+      } else if (def.g === 12) {
+        if (out.sport == null && v[0] != null) out.sport = v[0];
+        if (!out.profile && v[3]) out.profile = v[3];
       }
     }
     off = end + 2; // skip CRC
@@ -259,6 +261,7 @@ function readVal(dv, p, f, le) {
       case 5: if (s !== 4) return null; { const x = dv.getInt32(p, le); return x === 0x7fffffff ? null : x; }
       case 6: case 12: if (s !== 4) return null; { const x = dv.getUint32(p, le); return (x === 0xffffffff || (f.type === 12 && x === 0)) ? null : x; }
       case 8: if (s !== 4) return null; return dv.getFloat32(p, le);
+      case 7: { const b = new Uint8Array(dv.buffer, dv.byteOffset + p, s); const z = b.indexOf(0); return new TextDecoder().decode(z < 0 ? b : b.subarray(0, z)).trim() || null; }
       default: return null;
     }
   } catch (e) { return null; }
@@ -269,6 +272,11 @@ function readVal(dv, p, f, le) {
 {
 const SPORT={0:'その他',1:'ランニング',2:'サイクリング',4:'フィットネス',5:'スイミング',10:'トレーニング',11:'ウォーキング',15:'ローイング',17:'ハイキング'};
 const SUB_INDOOR=new Set([1,6,26,58]);
+// names the watch gives its built-in activities (Japanese and English). A record whose watch name is
+// not one of these is a custom activity such as ドライブ, and is listed under that name instead
+const STD_NAMES=new Set(['ラン','トレッドミル','屋内トラック','トラック','トラックラン','トレイルラン','バーチャルラン','ウルトララン','ウォーク','屋内ウォーク','ハイク','登山','バイク','屋内バイク','eバイク','マウンテンバイク','グラベルバイク','ロードバイク','バーチャルバイク','プールスイム','オープンウォーター','スイム','トライアスロン','マルチスポーツ','筋トレ','有酸素','HIIT','ヨガ','ピラティス','ブレスワーク','なわとび','ローイング','屋内ローイング','エリプティカル','ステップ','フロア昇降','ナビゲート','その他',
+  'Run','Treadmill','IndoorTrack','Track','TrackRun','TrailRun','VirtualRun','UltraRun','Walk','IndoorWalk','Hike','Bike','IndoorBike','eBike','MountainBike','GravelBike','RoadBike','VirtualRide','PoolSwim','OpenWater','Swim','Triathlon','Multisport','Strength','Cardio','HIIT','Yoga','Pilates','Breathwork','JumpRope','Row','IndoorRow','Elliptical','StairStepper','Navigate','Other'].map(n=>n.toLowerCase()));
+const isStdName=n=>STD_NAMES.has(n.replace(/\s+/g,'').toLowerCase());
 const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d6336c','#5c6b00'];
 // fixed colors for common sports, so a sport keeps its color whatever else is loaded
 const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4'};
@@ -444,7 +452,7 @@ function parseBuffer(name,buf){
   let a;
   if(/\.fit$/i.test(name)){
     const r=parseFIT(buf);
-    a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
+    a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:r.profile&&!isStdName(r.profile)?r.profile:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
   }else if(/\.gpx$/i.test(name)){
     a=parseGPX(new TextDecoder().decode(buf));
   }else throw new Error('未対応の形式');
