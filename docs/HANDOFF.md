@@ -37,7 +37,7 @@ docs/HANDOFF.md         このメモ
 - 位置情報のない記録は取り込まない。保存時に約 3 m 未満の点を間引く。
 - 保存先（端末ごと）:
   - IndexedDB `gpslog` v2: `acts`（記録）、`synced`（同期済みのパスと sha）
-  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`base:<engine>`
+  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
 - GitHub 同期: `GET /repos/{repo}/git/trees/HEAD?recursive=1` で一覧を取り、`synced` にないか sha が変わった `.fit/.gpx` だけを `git/blobs/{sha}`（`Accept: application/vnd.github.raw`）で取得。同時 4 件。起動時・「同期」ボタン・アプリ復帰時（1 分に 1 回まで）に実行。
 - 設定用リンク: `#key=...&ghrepo=...&ghtoken=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
 - iPhone の注意: ホーム画面アプリと Safari は保存領域が別。QR は Safari で開くので、ホーム画面アプリにはリンクを貼り付けて設定する。
@@ -79,5 +79,5 @@ docs/HANDOFF.md         このメモ
 
 - テストは Playwright で、CDN（Leaflet, qrcode-generator）をローカルのファイルに差し替え、地図タイルと Google / GitHub への通信はモックした。
 - 日時は端末のローカル時刻で表示（日本時間の端末では FIT のファイル名と一致する）。
-- 色は日付ごとに割り当て。
+- 線の色は設定で日付ごと・種目ごとを切り替え（種目ごとの色は 8 色から選べる）。透明度も設定できる（地図上の線だけ、スタート・ゴールの点は不透明のまま）。
 - IndexedDB の版を上げると、古い版のページを開いたままのタブがあるあいだ新しいページは待たされる（2026-12-06 に、これで地図が出なくなった）。いまは `onblocked` で案内を出して先に進み、`onversionchange` で古い側が接続を手放す。版を上げるときもこの仕組みは残すこと。

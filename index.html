@@ -58,9 +58,14 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 #sportColors .btn{margin-top:6px}
 .scRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px;padding:4px 0}
 .scRow span{flex:1 0 6em;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.scRow div{display:flex;gap:4px;flex-shrink:0}
-.dot{appearance:none;width:24px;height:24px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer;box-shadow:inset 0 0 0 2px var(--bg)}
-.dot[aria-pressed=true]{border-color:var(--ink)}
+.scRow div{display:flex;gap:6px;flex-shrink:0;padding:3px}
+.dot{appearance:none;position:relative;width:24px;height:24px;border-radius:50%;border:0;padding:0;cursor:pointer;opacity:.4;transform:scale(.78);transition:opacity .15s,transform .15s}
+.dot:hover{opacity:.75}
+.dot[aria-pressed=true]{opacity:1;transform:none;outline:2px solid var(--ink);outline-offset:2px}
+.dot[aria-pressed=true]::after{content:"";position:absolute;left:8.5px;top:4px;width:5px;height:11px;border:solid #fff;border-width:0 3px 3px 0;transform:rotate(45deg)}
+.range{display:flex;align-items:center;gap:12px}
+.range input{flex:1;accent-color:var(--accent)}
+.range output{min-width:3.5em;text-align:right;font-variant-numeric:tabular-nums}
 #share{margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 #qr{display:grid;place-items:center;background:#fff;border-radius:6px;padding:8px;margin-bottom:10px}
 #qr svg{width:200px;height:200px}
@@ -115,6 +120,8 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <option value="sport">種目ごと</option>
     </select>
     <div id="sportColors" hidden></div>
+    <label for="lineTr">線の透明度</label>
+    <div class="range"><input id="lineTr" type="range" min="0" max="80" step="5"><output id="lineTrOut" for="lineTr"></output></div>
     <label for="ghrepo">データ用 GitHub リポジトリ</label>
     <input id="ghrepo" type="text" autocomplete="off" spellcheck="false" placeholder="ユーザー名/gps-data">
     <label for="ghtoken">GitHub トークン（読み取り専用）</label>
@@ -238,6 +245,8 @@ const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d633
 const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4'};
 const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
 // colors the user picked per sport (setting "sportColors"), on top of SPORT_COLOR
+// line opacity (setting "lineOpacity", 0.2-1); the dialog shows it as transparency %
+const lineOpacity=()=>{const v=parseFloat(ls.get('lineOpacity'));return v>=.2&&v<=1?v:.9;};
 const readSportColors=()=>{try{return JSON.parse(ls.get('sportColors')||'{}')||{};}catch(e){return{};}};
 // sport -> color for the given sports: picked or fixed colors first, then unused colors by name
 function sportColorMap(keys,user=readSportColors()){
@@ -311,7 +320,7 @@ function leafletEngine(el){
     setBase(k){if(base)map.removeLayer(base);base=L.tileLayer(GSI[k][1],{attribution:attr,maxZoom:18}).addTo(map);},
     addTrack(pts,color,html){
       const ll=pts.map(p=>[p.lat,p.lon]);
-      const line=L.polyline(ll,{color,weight:4,opacity:.9}).bindPopup(html);
+      const line=L.polyline(ll,{color,weight:4,opacity:lineOpacity()}).bindPopup(html);
       const g=L.layerGroup([line,
         L.circleMarker(ll[0],{radius:5,color:'#fff',weight:2,fillColor:color,fillOpacity:1}).bindTooltip('スタート'),
         L.circleMarker(ll[ll.length-1],{radius:5,color,weight:2,fillColor:'#fff',fillOpacity:1}).bindTooltip('ゴール')]).addTo(map);
@@ -342,7 +351,7 @@ function googleEngine(el){
     setBase(k){map.setMapTypeId(k);},
     addTrack(pts,color,html){
       const path=pts.map(p=>({lat:p.lat,lng:p.lon}));
-      const line=new google.maps.Polyline({path,map,strokeColor:color,strokeWeight:4,strokeOpacity:.9,
+      const line=new google.maps.Polyline({path,map,strokeColor:color,strokeWeight:4,strokeOpacity:lineOpacity(),
         icons:[Object.assign(dot(color,'#ffffff'),{offset:'0%'}),Object.assign(dot('#ffffff',color),{offset:'100%'})]});
       const open=(pos)=>{info.setContent('<div class="gm-info">'+html+'</div>');info.setPosition(pos||path[Math.floor(path.length/2)]);info.open({map});};
       line.addListener('click',e=>open(e.latLng));
@@ -516,6 +525,7 @@ $('settingsBtn').onclick=()=>{
   $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';
   $('colorBy').value=ls.get('colorBy')||'day';
   scDraft=readSportColors();drawSportColors();
+  $('lineTr').value=Math.round((1-lineOpacity())*100);$('lineTr').oninput();
   const pts=acts.reduce((s,a)=>s+a.points.length,0);
   $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
   dlg.showModal();
@@ -532,6 +542,7 @@ function drawSportColors(){
     +'<button type="button" class="btn" id="scReset">既定の色に戻す</button>';
 }
 $('colorBy').onchange=drawSportColors;
+$('lineTr').oninput=()=>{$('lineTrOut').textContent=$('lineTr').value+' %';};
 $('sportColors').onclick=e=>{
   const d=e.target.closest('.dot');
   if(d){scDraft[d.dataset.k]=d.dataset.c;drawSportColors();return;}
@@ -589,6 +600,8 @@ dlg.addEventListener('close',()=>{
   if($('colorBy').value!==(ls.get('colorBy')||'day')){ls.set('colorBy',$('colorBy').value);recolor=true;}
   const sc=JSON.stringify(scDraft);
   if(sc!==JSON.stringify(readSportColors())){ls.set('sportColors',sc);recolor=true;}
+  const op=String(1-$('lineTr').value/100);
+  if(op!==String(lineOpacity())){ls.set('lineOpacity',op);recolor=true;}
   if(recolor&&!changed)render(false);
   if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();return;}}
   if(ghChanged){showErr('');syncGitHub();$('syncBtn').hidden=!ghConf();}
