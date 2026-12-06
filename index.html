@@ -53,6 +53,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);colo
 dialog::backdrop{background:rgb(0 0 0 / .15)}
 dialog h2{margin:0 0 12px;font-size:18px}
 dialog label{display:block;font-weight:600;margin:14px 0 6px}
+dialog label.btn{display:inline-flex;font-weight:400;margin:0}
 dialog input[type=text],dialog input[type=date],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 dialog p{margin:6px 0;font-size:13px;color:var(--mute)}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
@@ -82,7 +83,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
   #map{grid-area:map}
   header{grid-area:head;background:var(--bg);gap:6px;padding:8px max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left));border-top:1px solid var(--line)}
   aside{grid-area:list;border-left:0}
-  h1,.long{display:none}
+  h1{display:none}
   .btn{padding:6px 9px;font-size:13px;min-height:36px}
   #map .leaflet-top{top:env(safe-area-inset-top)}
   /* settings as a bottom sheet, so the map above stays visible while previewing */
@@ -94,8 +95,6 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 <body>
 <header>
   <h1>移動ログビューア</h1>
-  <label class="btn primary" for="file">ファイル<span class="long">を開く</span></label>
-  <input id="file" type="file" multiple hidden>
   <select id="base" class="btn" aria-label="地図の種類"></select>
   <button id="all" class="btn" type="button">全体表示</button>
   <button id="syncBtn" class="btn" type="button" hidden>同期</button>
@@ -149,6 +148,10 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <button type="button" class="btn" id="copyLink">リンクをコピー</button>
       <p>このリンクと QR コードには API キーと GitHub トークンが含まれます。自分の端末以外には送らないでください。iPhone のカメラで読み取ると、開いたブラウザに設定が保存されます。</p>
     </div>
+    <label>記録の読み込み</label>
+    <label class="btn" for="file">ファイルを開く（FIT / GPX）</label>
+    <input id="file" type="file" multiple hidden>
+    <p>同期を使わずに、手元のファイルを読み込みます（複数選択可）。PC では画面へのドラッグ&ドロップでも読み込めます。</p>
     <label>保存データ</label>
     <p id="storeInfo">-</p>
     <div class="row">
@@ -531,7 +534,7 @@ function render(fit){
       <div><div class="t1">${a.start?fmtDate(a.start):'日時不明'}　${esc(a.label)}</div><div class="t2">${meta}</div></div>
       <button class="del" type="button" aria-label="削除" title="削除">×</button></li>`;
   });
-  $('list').innerHTML=rows.length?rows.join(''):'<li class="empty">「ファイルを開く」から FIT / GPX ファイルを選んでください（複数選択可）。PC ではこの画面へのドラッグ&ドロップでも読み込めます。読み込んだデータはこの端末に保存され、次回も表示されます。</li>';
+  $('list').innerHTML=rows.length?rows.join(''):'<li class="empty">記録がありません。「同期」で GitHub から取り込むか、「設定」の「ファイルを開く」で FIT / GPX ファイルを読み込んでください。PC ではこの画面へのドラッグ&ドロップでも読み込めます。読み込んだデータはこの端末に保存され、次回も表示されます。</li>';
   $('sN').textContent=n;$('sD').textContent=(dist/1000).toFixed(1);$('sT').textContent=fmtDur(dur);
   if(fit&&eng)eng.fit(b);
 }
@@ -549,7 +552,7 @@ $('list').addEventListener('click',e=>{
   if(!a.visible){a.visible=true;DB.put(strip(a));render(false);}
   eng.fit(boundsOf(a.points));a.handle&&a.handle.open();
 });
-$('file').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
+$('file').onchange=async e=>{const f=[...e.target.files];e.target.value='';await addFiles(f);if(dlg.open)storeText();};
 $('all').onclick=()=>render(true);
 
 const dlg=$('settings');
@@ -559,10 +562,15 @@ $('settingsBtn').onclick=()=>{
   $('colorBy').value=ls.get('colorBy')||'day';
   scDraft=readSportColors();drawSportColors();
   $('lineTr').value=Math.round((1-lineOpacity())*100);$('lineTr').oninput();
-  const pts=acts.reduce((s,a)=>s+a.points.length,0);
-  $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
+  storeText();
   dlg.returnValue='';dlg.showModal();
 };
+function storeText(){const pts=acts.reduce((s,a)=>s+a.points.length,0);$('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;}
+// a tap outside the dialog closes it like キャンセル (only when the press also started outside, so dragging the slider out does not close it)
+let downOut=false;
+const outside=e=>{if(e.target!==dlg)return false;const r=dlg.getBoundingClientRect();return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom;};
+dlg.addEventListener('pointerdown',e=>{downOut=outside(e);});
+dlg.addEventListener('click',e=>{if(downOut&&outside(e))dlg.close('cancel');downOut=false;});
 // per-sport color picker, shown while "種目ごと" is selected; saved with the dialog
 let scDraft={};
 function drawSportColors(){
