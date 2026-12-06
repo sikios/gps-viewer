@@ -30,8 +30,10 @@ function Notify($title, $text, $kind = 'Info') {
   $icon.ShowBalloonTip(10000)
 }
 
-$shell = New-Object -ComObject Shell.Application
-function Test-Watch { [bool]($shell.NameSpace(17).Items() | Where-Object { $_.Name -eq $DeviceName } | Select-Object -First 1) }
+# 接続の有無は WMI（デバイス一覧）で調べる。エクスプローラーの「PC」の一覧は、
+# 起動しっぱなしのプロセスでは新しく接続した機器が見えないことがあるため使わない
+$filter = "Name='{0}'" -f ($DeviceName -replace "'", "''")
+function Test-Watch { [bool](Get-CimInstance Win32_PnPEntity -Filter $filter | Where-Object { $_.Status -eq 'OK' }) }
 
 # 起動時に接続済みでも取り込むよう、「未接続」から始める
 $present = $false
@@ -45,7 +47,12 @@ try {
       if ($now -and -not $present) {
         Start-Sleep -Seconds 3   # 接続直後は中身がまだ見えないことがある
         Notify 'GPS ログ取り込み' "$DeviceName から記録をコピーしています…"
-        $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $copy -DeviceName $DeviceName 2>&1 | Out-String
+        # 接続直後は時計の中身がまだ読めないことがあるので、見つからなければ少し待って 3 回まで試す
+        for ($try = 1; $try -le 3; $try++) {
+          $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $copy -DeviceName $DeviceName 2>&1 | Out-String
+          if ($out -notmatch '見つかりません') { break }
+          Start-Sleep -Seconds 5
+        }
         Add-Content -Path $log -Encoding UTF8 -Value ("==== {0}`r`n{1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $out.Trim())
         $sum = ($out -split "`r?`n" | Where-Object { $_ -match '^コピー: 新規' } | Select-Object -Last 1)
         if (-not $sum) {
