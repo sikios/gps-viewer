@@ -25,25 +25,48 @@ $script:quit = $false
 [void]$menu.Items.Add('終了', $null, { $script:quit = $true })
 $icon.ContextMenuStrip = $menu
 $icon.Visible = $true
-# 通知は Windows の標準の通知（通知センターにも残る）。使えなければ通知領域の吹き出しにする
-$toastAppId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell1.0\powershell.exe'
-try {
-  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
-  [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
-  $useToast = $true
-} catch { $useToast = $false }
-function Notify($title, $text, $kind = 'Info') {
-  if ($useToast) {
-    try {
-      $esc = { param($t) [Security.SecurityElement]::Escape([string]$t) }
-      $x = New-Object Windows.Data.Xml.Dom.XmlDocument
-      $x.LoadXml("<toast><visual><binding template='ToastGeneric'><text>$(& $esc $title)</text><text>$(& $esc $text)</text></binding></visual></toast>")
-      [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($toastAppId).Show([Windows.UI.Notifications.ToastNotification]::new($x))
-      return
-    } catch {}
+# 結果は画面右下の小さなウィンドウで知らせる（Windows の通知設定や応答不可モードに左右されない）。
+# 作業中のアプリからフォーカスを奪わないよう、アクティブにせずに最前面へ出す
+Add-Type -ReferencedAssemblies System.Windows.Forms -WarningAction SilentlyContinue -TypeDefinition @'
+namespace GpsLog {
+  public class Popup : System.Windows.Forms.Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override System.Windows.Forms.CreateParams CreateParams {
+      get {
+        var p = base.CreateParams;
+        p.ExStyle |= 0x00000008 | 0x00000080 | 0x08000000;   // TOPMOST | TOOLWINDOW | NOACTIVATE
+        return p;
+      }
+    }
   }
-  $icon.BalloonTipIcon = $kind; $icon.BalloonTipTitle = $title; $icon.BalloonTipText = $text
-  $icon.ShowBalloonTip(10000)
+}
+'@
+$script:popup = $null
+function Notify($title, $text, $kind = 'Info') {
+  if ($script:popup) { $script:popup.Close(); $script:popup.Dispose(); $script:popup = $null }
+  $accent = @{ Info = [Drawing.Color]::FromArgb(11, 99, 206); Warning = [Drawing.Color]::FromArgb(242, 158, 0); Error = [Drawing.Color]::FromArgb(198, 40, 40) }[$kind]
+  $f = New-Object GpsLog.Popup
+  $f.FormBorderStyle = 'None'; $f.ShowInTaskbar = $false; $f.StartPosition = 'Manual'; $f.TopMost = $true
+  $f.BackColor = [Drawing.Color]::White; $f.Size = New-Object Drawing.Size(380, 92)
+  $bar = New-Object Windows.Forms.Panel; $bar.BackColor = $accent; $bar.Dock = 'Left'; $bar.Width = 6
+  $t1 = New-Object Windows.Forms.Label; $t1.Text = $title; $t1.Font = New-Object Drawing.Font('Yu Gothic UI', 11, [Drawing.FontStyle]::Bold)
+  $t1.Location = New-Object Drawing.Point(18, 12); $t1.Size = New-Object Drawing.Size(350, 24)
+  $t2 = New-Object Windows.Forms.Label; $t2.Text = $text; $t2.Font = New-Object Drawing.Font('Yu Gothic UI', 10)
+  $t2.Location = New-Object Drawing.Point(18, 38); $t2.Size = New-Object Drawing.Size(350, 46); $t2.ForeColor = [Drawing.Color]::FromArgb(60, 64, 70)
+  $f.Controls.AddRange(@($t2, $t1, $bar))
+  # 枠線の代わりに 1px の縁取り
+  $f.Add_Paint({ param($s, $e) $e.Graphics.DrawRectangle([Drawing.Pens]::Silver, 0, 0, $s.Width - 1, $s.Height - 1) })
+  foreach ($c in @($f, $t1, $t2, $bar)) { $c.Add_Click({ if ($script:popup) { $script:popup.Close() } }); $c.Cursor = 'Hand' }
+  $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+  $x = $wa.Right - $f.Width - 16; $y = $wa.Bottom - $f.Height - 16
+  # 表示しておく時間: 失敗は長め
+  $timer = New-Object Windows.Forms.Timer; $timer.Interval = $(if ($kind -eq 'Info') { 8000 } else { 30000 })
+  $timer.Add_Tick({ $this.Stop(); if ($script:popup) { $script:popup.Close() } })
+  $f.Add_FormClosed({ $timer.Dispose() }.GetNewClosure())
+  $f.Location = New-Object Drawing.Point($x, $y)
+  $f.Show(); $f.Refresh()
+  $timer.Start()
+  $script:popup = $f
 }
 
 # 接続の有無は WMI（デバイス一覧）で調べる。エクスプローラーの「PC」の一覧は、
