@@ -48,7 +48,7 @@ aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-d
 #drop{position:fixed;inset:0;background:color-mix(in srgb,var(--accent) 18%,transparent);border:3px dashed var(--accent);display:grid;place-items:center;font-size:20px;font-weight:700;color:var(--accent);z-index:2000;pointer-events:none}
 #drop[hidden]{display:none}
 dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);padding:20px;width:min(480px,calc(100vw - 32px))}
-dialog::backdrop{background:rgb(0 0 0 / .4)}
+dialog::backdrop{background:rgb(0 0 0 / .15)}
 dialog h2{margin:0 0 12px;font-size:18px}
 dialog label{display:block;font-weight:600;margin:14px 0 6px}
 dialog input[type=text],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
@@ -246,8 +246,11 @@ const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','�
 const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
 // colors the user picked per sport (setting "sportColors"), on top of SPORT_COLOR
 // line opacity (setting "lineOpacity", 0.2-1); the dialog shows it as transparency %
-const lineOpacity=()=>{const v=parseFloat(ls.get('lineOpacity'));return v>=.2&&v<=1?v:.9;};
-const readSportColors=()=>{try{return JSON.parse(ls.get('sportColors')||'{}')||{};}catch(e){return{};}};
+// while the settings dialog is open, its unsaved values (pv) are shown on the map
+let pv=null;
+const look=k=>pv&&k in pv?pv[k]:ls.get(k);
+const lineOpacity=()=>{const v=parseFloat(look('lineOpacity'));return v>=.2&&v<=1?v:.9;};
+const readSportColors=()=>{try{return JSON.parse(look('sportColors')||'{}')||{};}catch(e){return{};}};
 // sport -> color for the given sports: picked or fixed colors first, then unused colors by name
 function sportColorMap(keys,user=readSportColors()){
   const fixed=Object.assign({},SPORT_COLOR,user);
@@ -259,7 +262,7 @@ function sportColorMap(keys,user=readSportColors()){
 }
 // returns a => color, by day (oldest day first) or by sport (setting "colorBy")
 function colorScheme(list){
-  if(ls.get('colorBy')==='sport'){
+  if(look('colorBy')==='sport'){
     const m=sportColorMap([...new Set(list.map(sportKey))]);
     return a=>m.get(sportKey(a));
   }
@@ -528,7 +531,7 @@ $('settingsBtn').onclick=()=>{
   $('lineTr').value=Math.round((1-lineOpacity())*100);$('lineTr').oninput();
   const pts=acts.reduce((s,a)=>s+a.points.length,0);
   $('storeInfo').textContent=`${acts.length} 件（${pts.toLocaleString()} 点）`;
-  dlg.showModal();
+  dlg.returnValue='';dlg.showModal();
 };
 // per-sport color picker, shown while "種目ごと" is selected; saved with the dialog
 let scDraft={};
@@ -541,12 +544,19 @@ function drawSportColors(){
   box.innerHTML=keys.map(k=>`<div class="scRow"><span>${esc(k)}</span><div>${COLORS.map((c,i)=>`<button type="button" class="dot" data-k="${esc(k)}" data-c="${c}" style="background:${c}" aria-label="${esc(k)}を色 ${i+1} にする" aria-pressed="${m.get(k)===c}"></button>`).join('')}</div></div>`).join('')
     +'<button type="button" class="btn" id="scReset">既定の色に戻す</button>';
 }
-$('colorBy').onchange=drawSportColors;
+// show the dialog's unsaved line settings on the map (at most once per frame)
+let pvFrame=0;
+function preview(){
+  pv={colorBy:$('colorBy').value,sportColors:JSON.stringify(scDraft),lineOpacity:String(1-$('lineTr').value/100)};
+  if(!pvFrame)pvFrame=requestAnimationFrame(()=>{pvFrame=0;if(pv)render(false);});
+}
+$('colorBy').onchange=()=>{drawSportColors();preview();};
 $('lineTr').oninput=()=>{$('lineTrOut').textContent=$('lineTr').value+' %';};
+$('lineTr').addEventListener('input',preview);
 $('sportColors').onclick=e=>{
   const d=e.target.closest('.dot');
-  if(d){scDraft[d.dataset.k]=d.dataset.c;drawSportColors();return;}
-  if(e.target.id==='scReset'){scDraft={};drawSportColors();}
+  if(d){scDraft[d.dataset.k]=d.dataset.c;drawSportColors();preview();return;}
+  if(e.target.id==='scReset'){scDraft={};drawSportColors();preview();}
 };
 $('clearAll').onclick=e=>{
   const b=e.currentTarget;
@@ -591,7 +601,9 @@ $('copyLink').onclick=async e=>{
 };
 dlg.addEventListener('close',()=>{
   $('share').hidden=true;$('qr').innerHTML='';$('shareLink').value='';
-  if(dlg.returnValue!=='ok')return;
+  // drop the preview; on cancel, go back to the saved look
+  const previewed=!!pv;pv=null;
+  if(dlg.returnValue!=='ok'){if(previewed)render(false);return;}
   const kind=$('engine').value,key=$('apikey').value.trim();
   const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
   const ghChanged=$('ghrepo').value.trim()!==(ls.get('ghrepo')||'')||$('ghtoken').value.trim()!==(ls.get('ghtoken')||'');
@@ -602,7 +614,7 @@ dlg.addEventListener('close',()=>{
   if(sc!==JSON.stringify(readSportColors())){ls.set('sportColors',sc);recolor=true;}
   const op=String(1-$('lineTr').value/100);
   if(op!==String(lineOpacity())){ls.set('lineOpacity',op);recolor=true;}
-  if(recolor&&!changed)render(false);
+  if((recolor||previewed)&&!changed)render(false);
   if(changed){if(window.google&&google.maps&&kind==='google'){initEngine();}else{location.reload();return;}}
   if(ghChanged){showErr('');syncGitHub();$('syncBtn').hidden=!ghConf();}
 });
