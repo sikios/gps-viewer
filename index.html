@@ -42,7 +42,8 @@ aside{border-left:1px solid var(--line);background:var(--bg);display:flex;flex-d
 .t1{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .t2{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .note{font-size:12px;color:var(--mute);padding:10px 16px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
-#err{display:block;color:var(--danger);font-size:13px;margin-bottom:4px}
+#err,#warn{display:block;color:var(--danger);font-size:13px;margin-bottom:4px}
+#warn:empty{display:none}
 #err:empty{display:none}
 #info{display:block;color:var(--accent);font-weight:600;font-size:13px;margin-bottom:4px}
 #info:empty{display:none}
@@ -52,7 +53,7 @@ dialog{border:1px solid var(--line);border-radius:12px;background:var(--bg);colo
 dialog::backdrop{background:rgb(0 0 0 / .15)}
 dialog h2{margin:0 0 12px;font-size:18px}
 dialog label{display:block;font-weight:600;margin:14px 0 6px}
-dialog input[type=text],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+dialog input[type=text],dialog input[type=date],dialog select{width:100%;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
 dialog p{margin:6px 0;font-size:13px;color:var(--mute)}
 dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 #sportColors{margin-top:8px}
@@ -109,7 +110,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
       <div><b id="sT">0:00</b><span>時間</span></div>
     </div>
     <ul id="list"></ul>
-    <div class="note"><span id="info"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内に保存されます。位置情報を外部に送信することはありません。</div>
+    <div class="note"><span id="info"></span><span id="warn"></span><span id="err"></span>FIT / GPX に対応。読み込んだデータはこの端末のブラウザ内に保存されます。位置情報を外部に送信することはありません。</div>
   </aside>
 </main>
 <div id="drop" hidden>ここにドロップ</div>
@@ -137,6 +138,9 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     <input id="ghrepo" type="text" autocomplete="off" spellcheck="false" placeholder="ユーザー名/gps-data">
     <label for="ghtoken">GitHub トークン（読み取り専用）</label>
     <input id="ghtoken" type="text" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    <label for="ghexp">トークンの有効期限</label>
+    <input id="ghexp" type="date">
+    <p>GitHub でトークンを作ったときに選んだ期限です。入れておくと、期限の 7 日前から画面に知らせます。</p>
     <p>設定すると、起動時と「同期」ボタンでリポジトリ内の FIT / GPX から新しいものだけを取り込みます。キーとトークンはこの端末のブラウザ内にだけ保存されます。</p>
     <button type="button" class="btn" id="shareBtn" style="margin-top:8px">他の端末に設定を送る</button>
     <div id="share" hidden>
@@ -455,7 +459,7 @@ let syncing=false,lastSync=0;
 function ghConf(){const repo=(ls.get('ghrepo')||'').trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,''),tok=(ls.get('ghtoken')||'').trim();return repo&&tok?{repo,tok}:null;}
 async function gh(conf,path,accept){
   const r=await fetch('https://api.github.com/repos/'+conf.repo+path,{headers:{Authorization:'Bearer '+conf.tok,Accept:accept||'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},cache:'no-store'});
-  if(r.status===401)throw new Error('GitHub トークンが無効か期限切れです。設定で新しいトークンを入力してください。');
+  if(r.status===401)throw new Error('GitHub トークンが無効か期限切れです。GitHub でトークンを作り直し、設定で入れ直してください（有効期限の欄も更新）。');
   if(r.status===404||r.status===403)throw new Error('データ用リポジトリが見つからないか、トークンに読み取り権限がありません（'+conf.repo+'）。');
   if(r.status===409)return null; // empty repository
   if(!r.ok)throw new Error('GitHub との通信に失敗しました（'+r.status+'）。');
@@ -493,6 +497,17 @@ async function syncGitHub(){
   finally{syncing=false;$('syncBtn').disabled=false;}
 }
 $('syncBtn').onclick=()=>syncGitHub();
+// token expiry (setting "ghexp", YYYY-MM-DD): GitHub does not let the browser read it, so the user enters it
+function tokenWarn(){
+  const v=ls.get('ghexp')||'',m=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  let msg='';
+  if(m&&ghConf()){
+    const days=Math.round((new Date(+m[1],m[2]-1,+m[3])-new Date(new Date().toDateString()))/864e5),d=`${m[1]}/${m[2]}/${m[3]}`;
+    if(days<0)msg=`GitHub トークンの期限（${d}）が過ぎています。GitHub で作り直し、設定で入れ直してください。`;
+    else if(days<=7)msg=`GitHub トークンの期限（${d}）${days?'まであと '+days+' 日です':'は今日までです'}。GitHub で作り直し、設定で入れ直してください。`;
+  }
+  $('warn').textContent=msg;
+}
 // re-sync when the app comes back to the foreground (at most once a minute)
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastSync>60000)syncGitHub();});
 
@@ -540,7 +555,7 @@ $('all').onclick=()=>render(true);
 const dlg=$('settings');
 $('settingsBtn').onclick=()=>{
   $('engine').value=ls.get('engine')||'gsi';$('apikey').value=ls.get('gmkey')||'';
-  $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';
+  $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';$('ghexp').value=ls.get('ghexp')||'';
   $('colorBy').value=ls.get('colorBy')||'day';
   scDraft=readSportColors();drawSportColors();
   $('lineTr').value=Math.round((1-lineOpacity())*100);$('lineTr').oninput();
@@ -579,10 +594,10 @@ $('clearAll').onclick=e=>{
   b.dataset.armed='1';b.textContent='もう一度押すと削除';setTimeout(()=>{delete b.dataset.armed;b.textContent='全データを削除';},3000);
 };
 // setup link: #key=...&ghrepo=...&ghtoken=...
-const SETUP=['key','ghrepo','ghtoken'];
+const SETUP=['key','ghrepo','ghtoken','ghexp'];
 function parseSetup(s){const o={};for(const k of SETUP){const m=String(s||'').match(new RegExp('[#&]'+k+'=([^&\\s]+)'));if(m)o[k]=decodeURIComponent(m[1]);}return o;}
 // a setup link pasted into any field fills all fields
-const FIELD={apikey:'key',ghrepo:'ghrepo',ghtoken:'ghtoken'};
+const FIELD={apikey:'key',ghrepo:'ghrepo',ghtoken:'ghtoken',ghexp:'ghexp'};
 Object.keys(FIELD).forEach(id=>{
   const el=$(id);
   el.addEventListener('focus',()=>{el.dataset.prev=el.value;});
@@ -594,7 +609,7 @@ Object.keys(FIELD).forEach(id=>{
   });
 });
 function setupLink(){
-  const v={key:$('apikey').value.trim(),ghrepo:$('ghrepo').value.trim(),ghtoken:$('ghtoken').value.trim()};
+  const v={key:$('apikey').value.trim(),ghrepo:$('ghrepo').value.trim(),ghtoken:$('ghtoken').value.trim(),ghexp:$('ghexp').value};
   const q=SETUP.filter(k=>v[k]).map(k=>k+'='+encodeURIComponent(v[k])).join('&');
   return q?location.origin+location.pathname+'#'+q:'';
 }
@@ -622,7 +637,7 @@ dlg.addEventListener('close',()=>{
   const kind=$('engine').value,key=$('apikey').value.trim();
   const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
   const ghChanged=$('ghrepo').value.trim()!==(ls.get('ghrepo')||'')||$('ghtoken').value.trim()!==(ls.get('ghtoken')||'');
-  ls.set('engine',kind);ls.set('gmkey',key);ls.set('ghrepo',$('ghrepo').value.trim());ls.set('ghtoken',$('ghtoken').value.trim());
+  ls.set('engine',kind);ls.set('gmkey',key);ls.set('ghrepo',$('ghrepo').value.trim());ls.set('ghtoken',$('ghtoken').value.trim());ls.set('ghexp',$('ghexp').value);tokenWarn();
   let recolor=false;
   if($('colorBy').value!==(ls.get('colorBy')||'day')){ls.set('colorBy',$('colorBy').value);recolor=true;}
   const sc=JSON.stringify(scDraft);
@@ -647,6 +662,7 @@ addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTr
     if(hk.key){ls.set('gmkey',hk.key);ls.set('engine','google');}
     if(hk.ghrepo)ls.set('ghrepo',hk.ghrepo);
     if(hk.ghtoken)ls.set('ghtoken',hk.ghtoken);
+    if(hk.ghexp)ls.set('ghexp',hk.ghexp);
     try{history.replaceState(null,'',location.pathname+location.search);}catch(e){location.hash='';}
   }
   const loadStored=async()=>(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
@@ -663,6 +679,7 @@ addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTr
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
   await initEngine();
   if(Object.keys(hk).length)info('設定用リンクから設定を保存しました。',6000);
+  tokenWarn();
   await syncGitHub();
 })();
 window.__addFiles=addFiles;

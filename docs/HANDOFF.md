@@ -27,6 +27,8 @@ manifest.webmanifest    ホーム画面追加用
 icon-180.png / icon-512.png
 tools/copy-garmin-fit.bat  ダブルクリック用ランチャー
 tools/copy-garmin-fit.ps1  時計 → gps-data へのコピーと push
+tools/watch-garmin.ps1     時計の接続を待ち、つながったら copy-garmin-fit.ps1 を実行して通知
+tools/autostart.ps1        watch-garmin.ps1 をログオン時に起動する登録・解除（autostart-on.bat / autostart-off.bat）
 docs/HANDOFF.md         このメモ
 ```
 
@@ -37,9 +39,9 @@ docs/HANDOFF.md         このメモ
 - 位置情報のない記録は取り込まない。保存時に約 3 m 未満の点を間引く。
 - 保存先（端末ごと）:
   - IndexedDB `gpslog` v2: `acts`（記録）、`synced`（同期済みのパスと sha）
-  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
+  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`ghexp`（トークンの有効期限、利用者が入力）、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
 - GitHub 同期: `GET /repos/{repo}/git/trees/HEAD?recursive=1` で一覧を取り、`synced` にないか sha が変わった `.fit/.gpx` だけを `git/blobs/{sha}`（`Accept: application/vnd.github.raw`）で取得。同時 4 件。起動時・「同期」ボタン・アプリ復帰時（1 分に 1 回まで）に実行。
-- 設定用リンク: `#key=...&ghrepo=...&ghtoken=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
+- 設定用リンク: `#key=...&ghrepo=...&ghtoken=...&ghexp=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
 - iPhone の注意: ホーム画面アプリと Safari は保存領域が別。QR は Safari で開くので、ホーム画面アプリにはリンクを貼り付けて設定する。
 
 ### PC 用スクリプト（tools/copy-garmin-fit.ps1）
@@ -47,6 +49,13 @@ docs/HANDOFF.md         このメモ
 - 「PC」配下の時計（既定名 `Forerunner 265S`）を Shell.Application（MTP）でたどり、`Internal Storage\GARMIN\Activity` の `YYYY-MM-DD-hh-mm-ss.fit` を `%USERPROFILE%\gps-data\YYYY\MM\` にコピー（既存はスキップ）。
 - コピーがあれば commit して `git push -u origin HEAD`。コミット作成者が未設定なら `<owner>@users.noreply.github.com` を設定。
 - 前提: Git for Windows、`gps-data` を `%USERPROFILE%\gps-data` に clone 済み。
+
+### 自動取り込み（tools/watch-garmin.ps1）
+
+- 常駐して 5 秒ごとに「PC」配下に時計があるか調べ、未接続 → 接続に変わったら（ログオン時に接続済みでも）`copy-garmin-fit.ps1` を別プロセスで実行し、結果をバルーン通知で出す。出力は `%LOCALAPPDATA%\gps-viewer\copy-garmin-fit.log` に追記。
+- 通知領域のアイコンを右クリックで「ログを開く」「終了」。名前付きミューテックスで二重起動しない。
+- `autostart-on.bat` でスタートアップにショートカットを置いて起動、`autostart-off.bat` で解除して停止。タスクスケジューラーは使っていない（管理者権限が要らないように）。
+- 2026-12-06: 時計なしで、ローカルディスクを時計の代わりにして検知 → 実行 → ログ → 二重起動防止を確認。実機の時計での自動取り込みと、自動起動の登録は未確認。
 
 ### 時計の中身（2026-12-06 に MTP で確認）
 
@@ -61,7 +70,7 @@ docs/HANDOFF.md         このメモ
 - 動作確認済み:
   - ビューアの各機能（ヘッドレスブラウザ、GitHub API はモック）、PC と iPhone での Google マップ表示。
   - 2026-12-06: Windows 11 上で PC 用スクリプトを初回実行（修正なしで成功）。時計から FIT 22 件をコピーし、`gps-data` に commit・push。ビューアの「同期」で本物の GitHub API から取り込めた。
-- 日々の運用: 時計を接続して `copy-garmin-fit.bat` を実行し、ビューアで「同期」（起動時・復帰時にも自動で同期）。
+- 日々の運用: 時計を接続して `copy-garmin-fit.bat` を実行し、ビューアで「同期」（起動時・復帰時にも自動で同期）。`autostart-on.bat` を登録すれば、時計の接続だけでコピーと push まで行う。
 - 次の作業: Google Cloud 側のキー制限と割り当ての確認（下記）。
 
 ## 残作業・改善候補
@@ -69,7 +78,7 @@ docs/HANDOFF.md         このメモ
 - [x] スクリプトの実行確認とエラー対応（2026-12-06、エラーなし）
 - [ ] Google Cloud でキーの制限（ウェブサイト: `https://sikios.github.io/gps-viewer/*`、API: Maps JavaScript API のみ）が正しいか確認
 - [ ] Maps JavaScript API の 1 日あたり読み込み回数の上限（割り当て）を設定
-- [ ] GitHub トークンの有効期限が来たら再発行し、各端末に設定し直す
+- [ ] GitHub トークンの有効期限が来たら再発行し、各端末に設定し直す（設定に有効期限を入れておくと 7 日前からビューアに表示。GitHub API の期限ヘッダーは CORS で読めないため手入力）
 - [ ] 日付・期間での絞り込み、種目での絞り込み
 - [ ] ヒートマップ表示
 - [ ] Garmin の一括エクスポート（ZIP 内の FIT）の取り込み
