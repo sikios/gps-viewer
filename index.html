@@ -17,6 +17,10 @@
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
+/* fill the whole screen (iOS home-screen apps can leave a band at the bottom with 100%) */
+@supports(height:100dvh){body{height:100dvh}}
+.tools,.selwrap{display:contents}
+.ic{display:none}
 body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI",sans-serif;display:grid;grid-template-rows:auto 1fr;overflow:hidden}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));padding-top:max(10px,env(safe-area-inset-top));border-bottom:1px solid var(--line)}
 h1{font-size:18px;margin:0;font-weight:700;letter-spacing:-.01em;margin-right:auto;white-space:nowrap}
@@ -90,19 +94,27 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
   body{grid-template-rows:minmax(0,1fr) 30%;grid-template-areas:"map" "list"}
   main{display:contents}
   #map{grid-area:map}
-  header{grid-area:map;align-self:end;z-index:1001;background:none;border:0;gap:6px;padding:0 max(10px,env(safe-area-inset-right)) 30px max(10px,env(safe-area-inset-left));pointer-events:none}
+  header{grid-area:map;align-self:end;position:relative;z-index:1001;background:none;border:0;gap:6px;padding:0 calc(max(10px,env(safe-area-inset-right)) + 54px) 30px max(10px,env(safe-area-inset-left));pointer-events:none}
   header>*{pointer-events:auto}
+  /* map tools: round icon buttons stacked at the lower right, above Google's terms row */
+  .tools{display:flex;flex-direction:column;gap:8px;position:absolute;right:max(10px,env(safe-area-inset-right));bottom:30px}
+  .tools .btn,.selwrap{width:44px;height:44px;min-height:0;padding:0;border:0;border-radius:50%;justify-content:center;align-items:center;color:var(--ink);background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 1px 5px rgb(0 0 0 / .35)}
+  .selwrap{display:flex;position:relative}
+  .selwrap select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;border-radius:50%}
+  .tools .tx{display:none}
+  .ic{display:block;width:22px;height:22px}
   aside{grid-area:list;border-left:0}
   h1{display:none}
   /* phones: keep only messages in the footer, so the list gets the room */
   .about{display:none}
   .note:not(:has(span:not(:empty):not(.about))){display:none}
   .btn{padding:6px 9px;font-size:13px;min-height:36px}
-  header .btn{box-shadow:0 1px 5px rgb(0 0 0 / .35)}
-  /* the totals ride on the map too, just above the buttons, on a frosted panel */
-  header .sum{border:0;padding:6px 14px;border-radius:10px;gap:0 18px;grid-template-columns:repeat(3,auto);background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 1px 5px rgb(0 0 0 / .3)}
-  header .sum b{font-size:17px;line-height:1.3}
+  /* the totals ride on the map as one small line: 13 件 ・ 44.2 km ・ 5:15 時間 */
+  header .sum{display:flex;border:0;padding:5px 12px;border-radius:999px;gap:12px;background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 1px 5px rgb(0 0 0 / .3)}
+  header .sum div{display:flex;align-items:baseline;gap:3px}
+  header .sum b{display:inline;font-size:15px;line-height:1.3}
   header .sum span{font-size:11px;color:var(--ink);opacity:.75}
+  header .sum .mapnote{display:none}
   .brk{flex-basis:100%;height:0}
   header #chips{border:0;padding:0;max-width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   header .chip{border:0;background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 1px 5px rgb(0 0 0 / .3)}
@@ -118,17 +130,19 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 <body>
 <header>
   <h1>移動ログビューア</h1>
-  <select id="base" class="btn" aria-label="地図の種類"></select>
-  <button id="all" class="btn" type="button">全体表示</button>
-  <button id="syncBtn" class="btn" type="button" hidden>同期</button>
-  <button id="settingsBtn" class="btn" type="button">設定</button>
+  <div class="tools">
+    <span class="selwrap"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 2 8l10 5 10-5-10-5z"/><path d="m2 13 10 5 10-5"/></svg><select id="base" class="btn" aria-label="地図の種類"></select></span>
+    <button id="all" class="btn" type="button" aria-label="全体表示"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><span class="tx">全体表示</span></button>
+    <button id="syncBtn" class="btn" type="button" aria-label="同期" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/></svg><span class="tx">同期</span></button>
+    <button id="settingsBtn" class="btn" type="button" aria-label="設定"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span class="tx">設定</span></button>
+  </div>
 </header>
 <main>
   <div id="map"></div>
   <aside>
     <div id="chips" hidden></div>
     <div class="sum">
-      <div><b id="sN">0</b><span>件（地図上）</span></div>
+      <div><b id="sN">0</b><span>件<span class="mapnote">（地図上）</span></span></div>
       <div><b id="sD">0.0</b><span>km</span></div>
       <div><b id="sT">0:00</b><span>時間</span></div>
     </div>
@@ -369,6 +383,7 @@ function placeSum(){if(narrow.matches)document.querySelector('header').prepend(c
 placeSum();narrow.addEventListener('change',placeSum);
 // on phones the buttons float on the map's lower edge: keep tracks above them
 const underH=()=>narrow.matches?document.querySelector('header').offsetHeight:0;
+const rightW=()=>narrow.matches?60:0;   // the round tool buttons on the right
 const GSI={
   pale:['淡色地図','https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png'],
   std:['標準地図','https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png'],
@@ -389,7 +404,7 @@ function leafletEngine(el){
         L.circleMarker(ll[ll.length-1],{radius:5,color,weight:2,fillColor:'#fff',fillOpacity:1}).bindTooltip('ゴール')]).addTo(map);
       return{remove(){map.removeLayer(g);},open(){line.openPopup();}};
     },
-    fit(b){if(b)map.fitBounds([[b.s,b.w],[b.n,b.e]],{paddingTopLeft:[30,30+overlayH()],paddingBottomRight:[30,30+underH()]});}
+    fit(b){if(b)map.fitBounds([[b.s,b.w],[b.n,b.e]],{paddingTopLeft:[30,30+overlayH()],paddingBottomRight:[30+rightW(),30+underH()]});}
   };
 }
 function loadGoogle(key){
@@ -420,7 +435,7 @@ function googleEngine(el){
       line.addListener('click',e=>open(e.latLng));
       return{remove(){line.setMap(null);info.close();},open(){open();}};
     },
-    fit(b){if(b)map.fitBounds({south:b.s,west:b.w,north:b.n,east:b.e},{top:30+overlayH(),left:30,right:30,bottom:30+underH()});}
+    fit(b){if(b)map.fitBounds({south:b.s,west:b.w,north:b.n,east:b.e},{top:30+overlayH(),left:30,right:30+rightW(),bottom:30+underH()});}
   };
 }
 
