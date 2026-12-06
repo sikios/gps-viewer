@@ -74,10 +74,11 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 .gm-info{color:#15181d;font:14px/1.5 system-ui,sans-serif}
 @media(max-width:760px){
   /* phones: the map runs to the top edge and the buttons float on it */
-  body{display:block}
+  /* iOS 26 blurs the top edge with the page background color: keep it dark, not white */
+  html,body{display:block;background:#1c2027}
   header{position:absolute;top:0;left:0;right:0;z-index:1001;border-bottom:0;gap:6px;padding-left:max(10px,env(safe-area-inset-left));padding-right:max(10px,env(safe-area-inset-right));padding-bottom:14px;pointer-events:none;background:linear-gradient(rgb(0 0 0 / .28),rgb(0 0 0 / 0))}
   header>*{pointer-events:auto}
-  h1{display:none}
+  h1,.long{display:none}
   main{height:100%;grid-template-columns:1fr;grid-template-rows:62% 38%}
   aside{border-left:0;border-top:1px solid var(--line)}
   .btn{padding:6px 9px;font-size:13px;min-height:36px;box-shadow:0 1px 4px rgb(0 0 0 / .3)}
@@ -88,7 +89,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
 <body>
 <header>
   <h1>移動ログビューア</h1>
-  <label class="btn primary" for="file">ファイルを開く</label>
+  <label class="btn primary" for="file">ファイル<span class="long">を開く</span></label>
   <input id="file" type="file" multiple hidden>
   <select id="base" class="btn" aria-label="地図の種類"></select>
   <button id="all" class="btn" type="button">全体表示</button>
