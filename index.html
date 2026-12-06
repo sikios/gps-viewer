@@ -119,8 +119,8 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
     <h2>設定</h2>
     <label for="engine">地図</label>
     <select id="engine">
-      <option value="gsi">国土地理院（API キー不要）</option>
       <option value="google">Google マップ（API キーが必要）</option>
+      <option value="gsi">国土地理院（API キー不要）</option>
     </select>
     <label for="apikey">Google Maps API キー</label>
     <input id="apikey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
@@ -390,20 +390,23 @@ function googleEngine(el){
 let eng,acts=[];
 function showErr(m){$('err').textContent=m||'';}
 
+// default map: Google; without an API key it quietly falls back to the GSI map
+const engineKind=()=>ls.get('engine')||'google';
 async function initEngine(){
-  const kind=ls.get('engine')||'gsi',key=ls.get('gmkey')||'';
+  const kind=engineKind(),key=ls.get('gmkey')||'';
   const el=$('map');el.replaceWith(Object.assign(document.createElement('div'),{id:'map'}));
   if(kind==='google'&&key){
     try{await loadGoogle(key);eng=googleEngine($('map'));}
     catch(e){showErr(e.message+'。国土地理院の地図で表示します。');eng=leafletEngine($('map'));}
   }else{
-    if(kind==='google')showErr('Google マップを使うには、設定で API キーを入力してください。');
+    if(kind==='google'&&ls.get('engine'))showErr('Google マップを使うには、設定で API キーを入力してください。');
     eng=leafletEngine($('map'));
   }
+  const used=eng.bases[0][0]==='roadmap'?'google':'gsi';
   const sel=$('base');sel.innerHTML=eng.bases.map(([k,n])=>`<option value="${k}">${n}</option>`).join('');
-  const saved=ls.get('base:'+kind);if(saved&&eng.bases.some(b=>b[0]===saved))sel.value=saved;
+  const saved=ls.get('base:'+used);if(saved&&eng.bases.some(b=>b[0]===saved))sel.value=saved;
   eng.setBase(sel.value);
-  sel.onchange=()=>{eng.setBase(sel.value);ls.set('base:'+kind,sel.value);};
+  sel.onchange=()=>{eng.setBase(sel.value);ls.set('base:'+used,sel.value);};
   acts.forEach(a=>a.handle=null);
   render(true);
 }
@@ -557,7 +560,7 @@ $('all').onclick=()=>render(true);
 
 const dlg=$('settings');
 $('settingsBtn').onclick=()=>{
-  $('engine').value=ls.get('engine')||'gsi';$('apikey').value=ls.get('gmkey')||'';
+  $('engine').value=engineKind();$('apikey').value=ls.get('gmkey')||'';
   $('ghrepo').value=ls.get('ghrepo')||'';$('ghtoken').value=ls.get('ghtoken')||'';$('ghexp').value=ls.get('ghexp')||'';
   $('colorBy').value=ls.get('colorBy')||'day';
   scDraft=readSportColors();drawSportColors();
@@ -643,7 +646,7 @@ dlg.addEventListener('close',()=>{
   const previewed=!!pv;pv=null;
   if(dlg.returnValue!=='ok'){if(previewed)render(false);return;}
   const kind=$('engine').value,key=$('apikey').value.trim();
-  const changed=kind!==(ls.get('engine')||'gsi')||key!==(ls.get('gmkey')||'');
+  const changed=kind!==engineKind()||key!==(ls.get('gmkey')||'');
   const ghChanged=$('ghrepo').value.trim()!==(ls.get('ghrepo')||'')||$('ghtoken').value.trim()!==(ls.get('ghtoken')||'');
   ls.set('engine',kind);ls.set('gmkey',key);ls.set('ghrepo',$('ghrepo').value.trim());ls.set('ghtoken',$('ghtoken').value.trim());ls.set('ghexp',$('ghexp').value);tokenWarn();
   let recolor=false;

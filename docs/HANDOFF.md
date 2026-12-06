@@ -39,7 +39,7 @@ docs/HANDOFF.md         このメモ
 - 位置情報のない記録は取り込まない。保存時に約 3 m 未満の点を間引く。
 - 保存先（端末ごと）:
   - IndexedDB `gpslog` v2: `acts`（記録）、`synced`（同期済みのパスと sha）
-  - localStorage: `engine`（gsi / google）、`gmkey`、`ghrepo`、`ghtoken`、`ghexp`（トークンの有効期限、利用者が入力）、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
+  - localStorage: `engine`（google / gsi、未設定なら google。キーがなければ黙って地理院）、`gmkey`、`ghrepo`、`ghtoken`、`ghexp`（トークンの有効期限、利用者が入力）、`base:<engine>`、`colorBy`（day / sport）、`sportColors`（種目→色）、`lineOpacity`（線の不透明度 0.2〜1）
 - GitHub 同期: `GET /repos/{repo}/git/trees/HEAD?recursive=1` で一覧を取り、`synced` にないか sha が変わった `.fit/.gpx` だけを `git/blobs/{sha}`（`Accept: application/vnd.github.raw`）で取得。同時 4 件。起動時・「同期」ボタン・アプリ復帰時（1 分に 1 回まで）に実行。
 - 設定用リンク: `#key=...&ghrepo=...&ghtoken=...&ghexp=...`。開くと localStorage に保存し、アドレスバーから消す。設定画面の「他の端末に設定を送る」で QR とリンクを表示。入力欄にリンクを貼るとまとめて読み取る。
 - iPhone の注意: ホーム画面アプリと Safari は保存領域が別。QR は Safari で開くので、ホーム画面アプリにはリンクを貼り付けて設定する。
