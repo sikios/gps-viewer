@@ -74,42 +74,61 @@ function Notify($title, $text, $kind = 'Info') {
 $filter = "Name='{0}'" -f ($DeviceName -replace "'", "''")
 function Test-Watch { [bool](Get-CimInstance Win32_PnPEntity -Filter $filter | Where-Object { $_.Status -eq 'OK' }) }
 
+# ログに 1 行書く（ログが書けなくても監視は止めない）
+function Write-Log($text) {
+  try { Add-Content -Path $log -Encoding UTF8 -Value ("==== {0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $text) } catch {}
+}
+
 # 起動時に接続済みでも取り込むよう、「未接続」から始める
 $present = $false
 $next = Get-Date
+$lastErr = ''
+Write-Log "監視を開始（$DeviceName）"
 try {
   while (-not $script:quit) {
-    [System.Windows.Forms.Application]::DoEvents()
-    if ((Get-Date) -ge $next) {
-      $next = (Get-Date).AddSeconds($IntervalSec)
-      $now = Test-Watch
-      if ($now -and -not $present) {
-        Start-Sleep -Seconds 3   # 接続直後は中身がまだ見えないことがある
-        Notify 'GPS ログ取り込み' "$DeviceName から記録をコピーしています…"
-        # 接続直後は時計の中身がまだ読めないことがあるので、見つからなければ少し待って 3 回まで試す
-        for ($try = 1; $try -le 3; $try++) {
-          $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $copy -DeviceName $DeviceName 2>&1 | Out-String
-          if ($out -notmatch '見つかりません') { break }
-          Start-Sleep -Seconds 5
+    # 1 回分の処理でエラーが起きても（スリープ復帰直後のデバイス確認の失敗など）、記録して監視を続ける
+    try {
+      [System.Windows.Forms.Application]::DoEvents()
+      if ((Get-Date) -ge $next) {
+        $next = (Get-Date).AddSeconds($IntervalSec)
+        $now = Test-Watch
+        $was = $present; $present = $now   # 取り込みが途中で失敗しても、つなぎ直すまでは繰り返さない
+        if ($now -and -not $was) {
+          Start-Sleep -Seconds 3   # 接続直後は中身がまだ見えないことがある
+          Notify 'GPS ログ取り込み' "$DeviceName から記録をコピーしています…"
+          # 接続直後は時計の中身がまだ読めないことがあるので、見つからなければ少し待って 3 回まで試す
+          for ($try = 1; $try -le 3; $try++) {
+            $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $copy -DeviceName $DeviceName 2>&1 | Out-String
+            if ($out -notmatch '見つかりません') { break }
+            Start-Sleep -Seconds 5
+          }
+          Add-Content -Path $log -Encoding UTF8 -Value ("==== {0}`r`n{1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $out.Trim())
+          $sum = ($out -split "`r?`n" | Where-Object { $_ -match '^コピー: 新規' } | Select-Object -Last 1)
+          if (-not $sum) {
+            $msg = ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+            Notify 'GPS ログ取り込み: 失敗' "$msg（詳細はログ）" 'Error'
+          } elseif ($out -match '送信に失敗' -or $sum -notmatch '失敗 0 件') {
+            Notify 'GPS ログ取り込み: 一部失敗' "$sum（詳細はログ）" 'Warning'
+          } elseif ($sum -match '新規 0 件') {
+            Notify 'GPS ログ取り込み' '新しい記録はありません。'
+          } else {
+            Notify 'GPS ログ取り込み: 完了' (($sum -replace '^コピー: ', '') + '。GitHub に送信しました。')
+          }
         }
-        Add-Content -Path $log -Encoding UTF8 -Value ("==== {0}`r`n{1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $out.Trim())
-        $sum = ($out -split "`r?`n" | Where-Object { $_ -match '^コピー: 新規' } | Select-Object -Last 1)
-        if (-not $sum) {
-          $msg = ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
-          Notify 'GPS ログ取り込み: 失敗' "$msg（詳細はログ）" 'Error'
-        } elseif ($out -match '送信に失敗' -or $sum -notmatch '失敗 0 件') {
-          Notify 'GPS ログ取り込み: 一部失敗' "$sum（詳細はログ）" 'Warning'
-        } elseif ($sum -match '新規 0 件') {
-          Notify 'GPS ログ取り込み' '新しい記録はありません。'
-        } else {
-          Notify 'GPS ログ取り込み: 完了' (($sum -replace '^コピー: ', '') + '。GitHub に送信しました。')
-        }
+        $lastErr = ''
       }
-      $present = $now
+    } catch {
+      # 同じエラーが続くときは最初の 1 回だけ記録する
+      $e = "エラー（監視は続けます）: {0}（{1} 行目）" -f $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber
+      if ($e -ne $lastErr) { Write-Log $e; $lastErr = $e }
+      $next = (Get-Date).AddSeconds($IntervalSec)
     }
     Start-Sleep -Milliseconds 250
   }
+  Write-Log '監視を終了（通知領域のメニューから「終了」）'
+} catch {
+  Write-Log ("監視が止まりました: {0}" -f $_.Exception.Message)
 } finally {
-  $icon.Visible = $false; $icon.Dispose()
-  $mutex.ReleaseMutex()
+  try { $icon.Visible = $false; $icon.Dispose() } catch {}
+  try { $mutex.ReleaseMutex() } catch {}
 }
