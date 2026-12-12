@@ -307,11 +307,13 @@ const STD_NAMES=new Set(['ラン','トレッドミル','屋内トラック','ト
 const isStdName=n=>STD_NAMES.has(n.replace(/\s+/g,'').toLowerCase());
 // no greens: they disappear into parks and forests on the map. Neighbours differ in hue so that
 // consecutive days (colored in this order) are easy to tell apart
-const COLORS=['#e53935','#1e63d6','#f57c00','#8e24aa','#0aa2e0','#d81b60','#e6a100','#3d3fb3'];
-// colors of the previous palette, mapped to the new one for colors users already picked
-const OLD_COLOR={'#e4572e':'#e53935','#0b63ce':'#1e63d6','#2a9d4b':'#3d3fb3','#9b4dca':'#8e24aa','#f29e00':'#f57c00','#00a3b4':'#0aa2e0','#d6336c':'#d81b60','#5c6b00':'#e6a100'};
+const COLORS=['#ff4d4d','#2f8bff','#ff9500','#b04cff','#1ec8ff','#ff3d9a','#ffc400','#7b7bff'];
+// colors of the previous palettes, mapped to the new one for colors users already picked
+const OLD_COLOR={
+  '#e4572e':'#ff4d4d','#0b63ce':'#2f8bff','#2a9d4b':'#7b7bff','#9b4dca':'#b04cff','#f29e00':'#ff9500','#00a3b4':'#1ec8ff','#d6336c':'#ff3d9a','#5c6b00':'#ffc400',
+  '#e53935':'#ff4d4d','#1e63d6':'#2f8bff','#f57c00':'#ff9500','#8e24aa':'#b04cff','#0aa2e0':'#1ec8ff','#d81b60':'#ff3d9a','#e6a100':'#ffc400','#3d3fb3':'#7b7bff'};
 // fixed colors for common sports, so a sport keeps its color whatever else is loaded
-const SPORT_COLOR={'ランニング':'#e53935','ウォーキング':'#1e63d6','サイクリング':'#8e24aa','ハイキング':'#e6a100','スイミング':'#0aa2e0','ドライブ':'#f57c00'};
+const SPORT_COLOR={'ランニング':'#ff4d4d','ウォーキング':'#2f8bff','サイクリング':'#b04cff','ハイキング':'#ffc400','スイミング':'#1ec8ff','ドライブ':'#ff9500'};
 // sports listed in the color picker even before any record of them exists
 const ALWAYS_SPORTS=['ドライブ'];
 const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
