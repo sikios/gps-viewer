@@ -305,9 +305,13 @@ const SUB_INDOOR=new Set([1,6,26,58]);
 const STD_NAMES=new Set(['ラン','トレッドミル','屋内トラック','トラック','トラックラン','トレイルラン','バーチャルラン','ウルトララン','ウォーク','屋内ウォーク','ハイク','登山','バイク','屋内バイク','eバイク','マウンテンバイク','グラベルバイク','ロードバイク','バーチャルバイク','プールスイム','オープンウォーター','スイム','トライアスロン','マルチスポーツ','筋トレ','有酸素','HIIT','ヨガ','ピラティス','ブレスワーク','なわとび','ローイング','屋内ローイング','エリプティカル','ステップ','フロア昇降','ナビゲート','その他',
   'Run','Treadmill','IndoorTrack','Track','TrackRun','TrailRun','VirtualRun','UltraRun','Walk','IndoorWalk','Hike','Bike','IndoorBike','eBike','MountainBike','GravelBike','RoadBike','VirtualRide','PoolSwim','OpenWater','Swim','Triathlon','Multisport','Strength','Cardio','HIIT','Yoga','Pilates','Breathwork','JumpRope','Row','IndoorRow','Elliptical','StairStepper','Navigate','Other'].map(n=>n.toLowerCase()));
 const isStdName=n=>STD_NAMES.has(n.replace(/\s+/g,'').toLowerCase());
-const COLORS=['#e4572e','#0b63ce','#2a9d4b','#9b4dca','#f29e00','#00a3b4','#d6336c','#5c6b00'];
+// no greens: they disappear into parks and forests on the map. Neighbours differ in hue so that
+// consecutive days (colored in this order) are easy to tell apart
+const COLORS=['#e53935','#1e63d6','#f57c00','#8e24aa','#0aa2e0','#d81b60','#e6a100','#3d3fb3'];
+// colors of the previous palette, mapped to the new one for colors users already picked
+const OLD_COLOR={'#e4572e':'#e53935','#0b63ce':'#1e63d6','#2a9d4b':'#3d3fb3','#9b4dca':'#8e24aa','#f29e00':'#f57c00','#00a3b4':'#0aa2e0','#d6336c':'#d81b60','#5c6b00':'#e6a100'};
 // fixed colors for common sports, so a sport keeps its color whatever else is loaded
-const SPORT_COLOR={'ランニング':'#e4572e','ウォーキング':'#0b63ce','サイクリング':'#2a9d4b','ハイキング':'#9b4dca','スイミング':'#00a3b4','ドライブ':'#f29e00'};
+const SPORT_COLOR={'ランニング':'#e53935','ウォーキング':'#1e63d6','サイクリング':'#8e24aa','ハイキング':'#e6a100','スイミング':'#0aa2e0','ドライブ':'#f57c00'};
 // sports listed in the color picker even before any record of them exists
 const ALWAYS_SPORTS=['ドライブ'];
 const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
@@ -317,7 +321,7 @@ const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
 let pv=null;
 const look=k=>pv&&k in pv?pv[k]:ls.get(k);
 const lineOpacity=()=>{const v=parseFloat(look('lineOpacity'));return v>=.2&&v<=1?v:.9;};
-const readSportColors=()=>{try{return JSON.parse(look('sportColors')||'{}')||{};}catch(e){return{};}};
+const readSportColors=()=>{try{const o=JSON.parse(look('sportColors')||'{}')||{};for(const k in o)o[k]=OLD_COLOR[o[k]]||o[k];return o;}catch(e){return{};}};
 // sport -> color for the given sports: picked or fixed colors first, then unused colors by name
 function sportColorMap(keys,user=readSportColors()){
   const fixed=Object.assign({},SPORT_COLOR,user);
