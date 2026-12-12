@@ -305,6 +305,9 @@ const SUB_INDOOR=new Set([1,6,26,58]);
 const STD_NAMES=new Set(['ラン','トレッドミル','屋内トラック','トラック','トラックラン','トレイルラン','バーチャルラン','ウルトララン','ウォーク','屋内ウォーク','ハイク','登山','バイク','屋内バイク','eバイク','マウンテンバイク','グラベルバイク','ロードバイク','バーチャルバイク','プールスイム','オープンウォーター','スイム','トライアスロン','マルチスポーツ','筋トレ','有酸素','HIIT','ヨガ','ピラティス','ブレスワーク','なわとび','ローイング','屋内ローイング','エリプティカル','ステップ','フロア昇降','ナビゲート','その他',
   'Run','Treadmill','IndoorTrack','Track','TrackRun','TrailRun','VirtualRun','UltraRun','Walk','IndoorWalk','Hike','Bike','IndoorBike','eBike','MountainBike','GravelBike','RoadBike','VirtualRide','PoolSwim','OpenWater','Swim','Triathlon','Multisport','Strength','Cardio','HIIT','Yoga','Pilates','Breathwork','JumpRope','Row','IndoorRow','Elliptical','StairStepper','Navigate','Other'].map(n=>n.toLowerCase()));
 const isStdName=n=>STD_NAMES.has(n.replace(/\s+/g,'').toLowerCase());
+// custom activity names that mean the same thing (e.g. the watch set to English) are listed under one name
+const NAME_ALIAS={drive:'ドライブ',driving:'ドライブ'};
+const normLabel=n=>{const s=String(n||'');return NAME_ALIAS[s.replace(/\s+/g,'').toLowerCase()]||s;};
 // no greens: they disappear into parks and forests on the map. Neighbours differ in hue so that
 // consecutive days (colored in this order) are easy to tell apart
 const COLORS=['#ff4d4d','#2f8bff','#ff9500','#b04cff','#1ec8ff','#ff3d9a','#ffc400','#7b7bff'];
@@ -323,7 +326,7 @@ const sportKey=a=>String(a.label||'').replace(/（屋内）$/,'');
 let pv=null;
 const look=k=>pv&&k in pv?pv[k]:ls.get(k);
 const lineOpacity=()=>{const v=parseFloat(look('lineOpacity'));return v>=.2&&v<=1?v:.9;};
-const readSportColors=()=>{try{const o=JSON.parse(look('sportColors')||'{}')||{};for(const k in o)o[k]=OLD_COLOR[o[k]]||o[k];return o;}catch(e){return{};}};
+const readSportColors=()=>{try{const raw=JSON.parse(look('sportColors')||'{}')||{},o={};for(const k in raw){const n=normLabel(k);if(n===k||!(n in raw))o[n]=OLD_COLOR[raw[k]]||raw[k];}return o;}catch(e){return{};}};
 // sport -> color for the given sports: picked or fixed colors first, then unused colors by name
 function sportColorMap(keys,user=readSportColors()){
   const fixed=Object.assign({},SPORT_COLOR,user);
@@ -499,7 +502,7 @@ function parseBuffer(name,buf){
   let a;
   if(/\.fit$/i.test(name)){
     const r=parseFIT(buf);
-    a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:r.profile&&!isStdName(r.profile)?r.profile:(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
+    a={points:r.points,start:r.start??(r.points[0]&&r.points[0].t),elapsed:r.elapsed,distance:r.distance,label:r.profile&&!isStdName(r.profile)?normLabel(r.profile):(SPORT[r.sport]??'アクティビティ')+(SUB_INDOOR.has(r.subSport)?'（屋内）':'')};
   }else if(/\.gpx$/i.test(name)){
     a=parseGPX(new TextDecoder().decode(buf));
   }else throw new Error('未対応の形式');
@@ -590,7 +593,7 @@ function tokenWarn(){
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastSync>60000)syncGitHub();});
 
 // sport filter (setting "hideSports": the sports switched off with the chips)
-const readHidden=()=>{try{return new Set(JSON.parse(ls.get('hideSports')||'[]'));}catch(e){return new Set();}};
+const readHidden=()=>{try{return new Set(JSON.parse(ls.get('hideSports')||'[]').map(normLabel));}catch(e){return new Set();}};
 const saveHidden=h=>{ls.set('hideSports',JSON.stringify([...h]));render(false);};
 const sortSports=keys=>keys.sort((a,b)=>(SPORT_COLOR[a]?0:1)-(SPORT_COLOR[b]?0:1)||a.localeCompare(b,'ja'));
 function drawChips(hidden){
@@ -793,7 +796,10 @@ addEventListener('drop',e=>{e.preventDefault();dc=0;drop.hidden=true;if(e.dataTr
     if(hk.ghexp)ls.set('ghexp',hk.ghexp);
     try{history.replaceState(null,'',location.pathname+location.search);}catch(e){location.hash='';}
   }
-  const loadStored=async()=>(await DB.all()).map(a=>Object.assign(a,{visible:a.visible!==false&&a.points.length>1}));
+  const loadStored=async()=>(await DB.all()).map(a=>{
+    const l=normLabel(a.label);if(l!==a.label){a.label=l;DB.put(strip(a));}
+    return Object.assign(a,{visible:a.visible!==false&&a.points.length>1});
+  });
   // the database opened after another tab let go: show what was stored and save what was loaded meanwhile
   DB.onlate=async()=>{
     const stored=await loadStored(),ids=new Set(stored.map(a=>a.id));
